@@ -13,7 +13,7 @@ export default async function AppLayout({
 
   return (
     <div className="flex h-screen flex-col md:flex-row">
-      <Sidebar displayName={session.displayName} />
+      <Sidebar displayName={session.displayName} role={session.role} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DemoBanner />
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-ws-bg">

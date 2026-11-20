@@ -25,7 +25,7 @@ import { ChannelIcon } from "@/components/ChannelIcon";
 
 const VIEWS = [
   { id: "my_open", label: "My open" },
-  { id: "unassigned", label: "Unassigned" },
+  { id: "unassigned", label: "Unassigned queue" },
   { id: "sla", label: "SLA / due today" },
   { id: "waiting_customer", label: "Waiting on customer" },
   { id: "waiting_internal", label: "Waiting on us" },
@@ -74,7 +74,12 @@ type Meta = {
   teams: { id: number; name: string; stages: string[] }[];
   tags: { id: number; name: string }[];
   agents: { id: number; name: string }[];
-  session: { displayName: string; agentId: number };
+  session: {
+    displayName: string;
+    agentId: number;
+    role: "lead" | "agent";
+    username?: string;
+  };
 };
 
 export function InboxWorkspace() {
@@ -343,19 +348,22 @@ export function InboxWorkspace() {
           <option value="2">High</option>
           <option value="3">Urgent</option>
         </select>
-        <select
-          value={assignee}
-          onChange={(e) => setAssignee(e.target.value)}
-          className="hidden rounded-xl border border-ws-border bg-white px-3 py-2.5 text-[13px] lg:block"
-        >
-          <option value="">Assignee</option>
-          <option value="unassigned">Unassigned</option>
-          {meta?.agents.map((a) => (
-            <option key={a.id} value={a.name}>
-              {a.name}
-            </option>
-          ))}
-        </select>
+        {meta?.session?.role === "lead" ? (
+          <select
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            className="hidden rounded-xl border border-ws-border bg-white px-3 py-2.5 text-[13px] lg:block"
+            data-testid="filter-assignee"
+          >
+            <option value="">All agents</option>
+            <option value="unassigned">Unassigned queue</option>
+            {meta?.agents.map((a) => (
+              <option key={a.id} value={a.name}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto border-b border-ws-border bg-white px-3 py-2 md:px-4">

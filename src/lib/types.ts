@@ -131,8 +131,11 @@ export interface TicketPatch {
   closed?: boolean;
 }
 
+export type UserRole = "lead" | "agent";
+
 export interface SessionUser {
   username: string;
   displayName: string;
   agentId: number;
+  role: UserRole;
 }

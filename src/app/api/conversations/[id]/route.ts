@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getAdapter } from "@/lib/odoo-adapter";
 import { buildConversations } from "@/lib/conversation";
+import { canAccessConversation } from "@/lib/access";
 
 export async function GET(
   _req: Request,
@@ -21,6 +22,9 @@ export async function GET(
   const conversation = all.find((c) => c.id === id);
   if (!conversation) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  if (!canAccessConversation(conversation, session)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   // Strip heavy ticket message arrays from payload (timeline already merged)

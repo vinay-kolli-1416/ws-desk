@@ -5,6 +5,8 @@ import {
   buildConversations,
   filterConversations,
 } from "@/lib/conversation";
+import { scopeConversations } from "@/lib/access";
+import { isLead } from "@/lib/roles";
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -28,13 +30,26 @@ export async function GET(req: Request) {
   ]);
 
   const all = buildConversations(tickets, whatsapp);
-  const filtered = filterConversations(all, view, session.displayName, {
+  // Agents: only own assignments (+ unassigned when that view is selected)
+  const scoped = scopeConversations(all, session, view);
+
+  // Leads: "My open" means team open (all non-done); agents keep personal my_open
+  let viewForFilter = view;
+  let agentName = session.displayName;
+  if (isLead(session)) {
+    if (view === "my_open") viewForFilter = "team_open";
+    // Optional agent switch via assignee filter
+    if (assignee && assignee !== "unassigned") agentName = assignee;
+  }
+
+  const filtered = filterConversations(scoped, viewForFilter, agentName, {
     q,
     team,
     stage,
     tag,
     priority,
-    assignee,
+    // Agents cannot widen scope via assignee; leads can switch agent
+    assignee: isLead(session) ? assignee : undefined,
   });
 
   return NextResponse.json({
@@ -59,5 +74,6 @@ export async function GET(req: Request) {
       whatsappIds: c.whatsappIds,
     })),
     count: filtered.length,
+    role: session.role,
   });
 }

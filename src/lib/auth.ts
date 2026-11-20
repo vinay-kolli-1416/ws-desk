@@ -1,16 +1,12 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import type { SessionUser } from "./types";
+import type { SessionUser, UserRole } from "./types";
 
 const COOKIE = "ws_helpdesk_session";
 
 function secret() {
   const s = process.env.AUTH_SECRET || "dev-only-change-me";
   return new TextEncoder().encode(s);
-}
-
-export function expectedPassword() {
-  return process.env.HELPDESK_PASSWORD || "";
 }
 
 export async function createSession(user: SessionUser) {
@@ -40,10 +36,12 @@ export async function getSession(): Promise<SessionUser | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret());
+    const role = (payload.role as UserRole) || "agent";
     return {
       username: String(payload.username),
       displayName: String(payload.displayName),
       agentId: Number(payload.agentId),
+      role: role === "lead" ? "lead" : "agent",
     };
   } catch {
     return null;

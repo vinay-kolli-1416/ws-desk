@@ -1,17 +1,22 @@
 import { NextResponse } from "next/server";
-import { createSession, expectedPassword } from "@/lib/auth";
+import { createSession } from "@/lib/auth";
+import { authenticate } from "@/lib/users";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const username = String(body.username || "");
   const password = String(body.password || "");
-  if (username !== "helpdesk" || !password || password !== expectedPassword()) {
+  const user = authenticate(username, password);
+  if (!user) {
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
   }
-  await createSession({
-    username: "helpdesk",
-    displayName: "Satya",
-    agentId: 166, // Satya Jayanth Chilla in Odoo snapshot
+  await createSession(user);
+  return NextResponse.json({
+    ok: true,
+    user: {
+      username: user.username,
+      displayName: user.displayName,
+      role: user.role,
+    },
   });
-  return NextResponse.json({ ok: true, user: { displayName: "Satya" } });
 }

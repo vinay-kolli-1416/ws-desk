@@ -62,3 +62,18 @@ export function previewText(body: string, n = 90) {
   const clean = body.replace(/\s+/g, " ").trim();
   return clean.length > n ? clean.slice(0, n - 1) + "…" : clean;
 }
+
+/** Format minute counts as readable duration, e.g. 973 → "16h 13m". */
+export function formatDurationMins(mins: number): string {
+  const total = Math.max(0, Math.round(mins));
+  if (total < 60) return `${total}m`;
+  const days = Math.floor(total / (60 * 24));
+  const hours = Math.floor((total % (60 * 24)) / 60);
+  const minutes = total % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0 && days === 0) parts.push(`${minutes}m`);
+  else if (minutes > 0 && hours === 0) parts.push(`${minutes}m`);
+  return parts.join(" ") || "0m";
+}

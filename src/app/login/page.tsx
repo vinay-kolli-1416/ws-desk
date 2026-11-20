@@ -114,7 +114,8 @@ export default function LoginPage() {
           </button>
 
           <p className="mt-4 text-center text-xs text-ws-muted">
-            Demo mode — nothing is sent to Odoo or customers
+            Demo logins: helpdesk (lead) · satya · sairam · pavithra · john ·
+            koushik — nothing is sent to Odoo
           </p>
         </form>
       </div>

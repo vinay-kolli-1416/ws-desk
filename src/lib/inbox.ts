@@ -133,8 +133,14 @@ export function filterTickets(
   );
 }
 
-export function computeDashboard(tickets: Ticket[]) {
-  const open = tickets.filter(isOpenTicket);
+export function computeDashboard(
+  tickets: Ticket[],
+  opts: { scopeAgentName?: string; includePerAgent?: boolean } = {}
+) {
+  const scoped = opts.scopeAgentName
+    ? tickets.filter((t) => t.user_name === opts.scopeAgentName)
+    : tickets;
+  const open = scoped.filter(isOpenTicket);
   const byStage: Record<string, number> = {};
   for (const t of open) {
     byStage[t.stage] = (byStage[t.stage] || 0) + 1;
@@ -145,15 +151,19 @@ export function computeDashboard(tickets: Ticket[]) {
   }).length;
 
   const perAgent: Record<string, number> = {};
-  for (const t of open) {
-    const name = t.user_name || "Unassigned";
-    perAgent[name] = (perAgent[name] || 0) + 1;
+  if (opts.includePerAgent !== false && !opts.scopeAgentName) {
+    for (const t of open) {
+      const name = t.user_name || "Unassigned";
+      perAgent[name] = (perAgent[name] || 0) + 1;
+    }
   }
 
   // Avg first-response: first agent message after create
   const frts: number[] = [];
-  for (const t of tickets) {
-    const firstAgent = t.messages.find((m) => m.author_type === "agent" && !m.is_internal);
+  for (const t of scoped) {
+    const firstAgent = t.messages.find(
+      (m) => m.author_type === "agent" && !m.is_internal
+    );
     if (!firstAgent) continue;
     const mins =
       (new Date(firstAgent.date).getTime() - new Date(t.create_date).getTime()) /
@@ -167,7 +177,7 @@ export function computeDashboard(tickets: Ticket[]) {
 
   const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
   const tagCounts: Record<string, number> = {};
-  for (const t of tickets) {
+  for (const t of scoped) {
     if (new Date(t.create_date).getTime() < weekAgo) continue;
     for (const tag of t.tag_ids) {
       tagCounts[tag] = (tagCounts[tag] || 0) + 1;
@@ -210,5 +220,6 @@ export function computeDashboard(tickets: Ticket[]) {
     perAgent,
     avgFirstResponseMins,
     topTags,
+    personal: Boolean(opts.scopeAgentName),
   };
 }

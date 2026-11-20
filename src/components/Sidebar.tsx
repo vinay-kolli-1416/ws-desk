@@ -13,12 +13,15 @@ import {
 } from "lucide-react";
 import { Suspense, useState } from "react";
 import { cn } from "@/lib/utils";
+import { roleLabel, type UserRole } from "@/lib/roles";
 
 function SidebarNav({
   displayName,
+  role,
   onNavigate,
 }: {
   displayName: string;
+  role: UserRole;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -99,8 +102,15 @@ function SidebarNav({
             {displayName.slice(0, 1)}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{displayName}</p>
-            <p className="truncate text-[11px] text-white/50">CSA · Bengaluru</p>
+            <p className="truncate text-sm font-medium" data-testid="user-name">
+              {displayName}
+            </p>
+            <p
+              className="truncate text-[11px] text-white/50"
+              data-testid="user-role"
+            >
+              {roleLabel(role)}
+            </p>
           </div>
           <button
             type="button"
@@ -117,14 +127,20 @@ function SidebarNav({
   );
 }
 
-export function Sidebar({ displayName = "Satya" }: { displayName?: string }) {
+export function Sidebar({
+  displayName = "Agent",
+  role = "agent",
+}: {
+  displayName?: string;
+  role?: UserRole;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
       <div className="hidden h-full md:block">
         <Suspense fallback={<div className="h-full w-[220px] bg-ws-deep" />}>
-          <SidebarNav displayName={displayName} />
+          <SidebarNav displayName={displayName} role={role} />
         </Suspense>
       </div>
       <div className="flex items-center justify-between border-b border-ws-border bg-ws-deep px-3 py-2 text-white md:hidden">
@@ -155,6 +171,7 @@ export function Sidebar({ displayName = "Satya" }: { displayName?: string }) {
             <Suspense fallback={null}>
               <SidebarNav
                 displayName={displayName}
+                role={role}
                 onNavigate={() => setOpen(false)}
               />
             </Suspense>

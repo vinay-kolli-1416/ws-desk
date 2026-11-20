@@ -13,7 +13,8 @@ Clean agent workspace for WaterScience Customer Care (Bengaluru water purifiers 
 - Unified Inbox views: My open, Unassigned, SLA / due today, Waiting on customer/us, Return & Refund, WhatsApp, All
 - Keyboard: `j`/`k` navigate, `r` reply, `n` note, `e` done
 - Composer: Reply vs Note, templates, **AI suggest** (templates; Gemini if `GEMINI_API_KEY` set)
-- Dashboard: simple status buckets + Odoo stages, SLA at risk, tickets/agent, avg first response, top tags
+- **Role-based demo logins** — lead (`helpdesk`) sees the full team inbox/dashboard and can filter by agent; agents (Satya, Sairam, Pavithra, John, Koushik) only see their assigned tickets plus an **Unassigned queue**, with a personal dashboard (server-enforced)
+- Dashboard: personal or team metrics; avg first response shown as readable duration (e.g. `16h 13m`)
 - Adapter layer (`SnapshotOdooAdapter` + stubbed `XmlRpcOdooAdapter`) for Phase 2 live XML-RPC
 
 ### Before → after (Odoo naming pain)
@@ -35,10 +36,14 @@ npm start                    # http://127.0.0.1:43147
 
 Dev server: `npm run dev`
 
-### Login
+### Login (demo accounts)
 
-- Username: `helpdesk`
-- Password: see `HELPDESK_PASSWORD` in `.env.local` (also `/opt/cursor/artifacts/demo-login.env` on the demo host)
+| Username | Role |
+|----------|------|
+| `helpdesk` | Team lead (full team view) |
+| `satya` · `sairam` · `pavithra` · `john` · `koushik` | Agents (own tickets + Unassigned queue) |
+
+Passwords are generated into **`.secrets/demo-accounts.env`** (gitignored). Do not commit or paste them into chat.
 
 ## Data
 

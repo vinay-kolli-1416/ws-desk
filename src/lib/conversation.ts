@@ -623,6 +623,10 @@ export function filterConversations(
         (c) => c.status !== "done" && c.assignee === agentName
       );
       break;
+    case "team_open":
+      // Lead default: all open conversations across the team
+      list = list.filter((c) => c.status !== "done");
+      break;
     case "unassigned":
       list = list.filter((c) => c.status !== "done" && !c.assignee);
       break;
