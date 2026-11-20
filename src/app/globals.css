@@ -1,0 +1,95 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Space+Grotesk:wght@500;600;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ws-blue: #004e91;
+  --ws-blue-deep: #003366;
+  --ws-blue-mid: #0066b3;
+  --ws-tint: #dcebfa;
+  --ws-tint-2: #cfe6ff;
+  --ws-bg: #f6f8fb;
+  --ws-red: #e83848;
+  --ws-sidebar: #003366;
+  --ws-text: #0f1c2e;
+  --ws-muted: #5b6b7c;
+  --ws-border: #e3e8ef;
+  --ws-note: #fff8db;
+  --ws-note-border: #f0e0a0;
+  --ws-row-active: #e8f3fc;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  color: var(--ws-text);
+  background: var(--ws-bg);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+.h-display {
+  font-family: "Space Grotesk", "DM Sans", sans-serif;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c5d0dc transparent;
+}
+
+::selection {
+  background: var(--ws-tint-2);
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.28s ease-out both;
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+.bubble-customer {
+  background: #fff;
+  border: 1px solid var(--ws-border);
+}
+
+.bubble-agent {
+  background: var(--ws-tint);
+  border: 1px solid #b7d4f0;
+}
+
+.bubble-note {
+  background: var(--ws-note);
+  border: 1px solid var(--ws-note-border);
+}
