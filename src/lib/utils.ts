@@ -45,7 +45,16 @@ export function relativeTime(iso: string) {
 
 export function isOpenTicket(t: Ticket) {
   if (t.closed) return false;
-  const closed = new Set(["Solved", "Closed", "Cancelled", "Converted", "Done"]);
+  const closed = new Set([
+    "Solved",
+    "Closed",
+    "Cancelled",
+    "Converted",
+    "Done",
+    "Merged",
+    "Unqualify",
+    "Enrolled",
+  ]);
   return !closed.has(t.stage);
 }
 

@@ -42,14 +42,14 @@ Dev server: `npm run dev`
 
 ## Data
 
-Snapshots live in `data/`:
+**Real masked Odoo snapshots** in `data/` (not synthetic):
 
-- `helpdesk_snapshot.json` — teams, stages, tags, agents, ~300 tickets with threads
-- `whatsapp_snapshot.json` — 80 recent WhatsApp conversations
+- `helpdesk_snapshot.json` — teams, stages, tags, ~299 tickets with message threads
+- `whatsapp_snapshot.json` — 80 recent WhatsApp chats
 
-Regenerate synthetic demo data: `npm run generate:data`
+Field mapping from Odoo tuples (`team_id: [id, name]`, etc.) happens in `src/lib/normalize-snapshots.ts`.
 
-Local demo mutations: `data/demo-overrides.json` (gitignored)
+Local demo mutations only: `data/demo-overrides.json` (gitignored). Nothing writes to Odoo.
 
 ## Scripts
 

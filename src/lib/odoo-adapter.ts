@@ -6,6 +6,10 @@
 
 import fs from "fs";
 import path from "path";
+import {
+  normalizeHelpdeskSnapshot,
+  normalizeWhatsAppSnapshot,
+} from "./normalize-snapshots";
 import type {
   Agent,
   HelpdeskSnapshot,
@@ -110,8 +114,13 @@ function loadHelpdesk(): HelpdeskSnapshot {
   const p = dataPath("helpdesk_snapshot.json");
   const mtime = fs.statSync(p).mtimeMs;
   if (!helpdeskMem || mtime !== helpdeskMtime) {
-    helpdeskMem = JSON.parse(fs.readFileSync(p, "utf8")) as HelpdeskSnapshot;
+    const raw = JSON.parse(fs.readFileSync(p, "utf8"));
+    // Real Odoo export uses team_id/stage_id tuples; normalize to internal shape.
+    helpdeskMem = Array.isArray(raw?.tickets) && raw.tickets[0]?.team_id
+      ? normalizeHelpdeskSnapshot(raw)
+      : (raw as HelpdeskSnapshot);
     helpdeskMtime = mtime;
+    whatsappMem = null; // force WA re-link against fresh tickets
   }
   return helpdeskMem;
 }
@@ -120,7 +129,17 @@ function loadWhatsapp(): WhatsAppSnapshot {
   const p = dataPath("whatsapp_snapshot.json");
   const mtime = fs.statSync(p).mtimeMs;
   if (!whatsappMem || mtime !== whatsappMtime) {
-    whatsappMem = JSON.parse(fs.readFileSync(p, "utf8")) as WhatsAppSnapshot;
+    const raw = JSON.parse(fs.readFileSync(p, "utf8"));
+    const tickets = loadHelpdesk().tickets;
+    const needsNormalize =
+      Array.isArray(raw) ||
+      Boolean(raw?.chats) ||
+      (Array.isArray(raw?.conversations) &&
+        raw.conversations[0] &&
+        "customer" in raw.conversations[0]);
+    whatsappMem = needsNormalize
+      ? normalizeWhatsAppSnapshot(raw, tickets)
+      : (raw as WhatsAppSnapshot);
     whatsappMtime = mtime;
   }
   return whatsappMem;
@@ -218,6 +237,9 @@ export class SnapshotOdooAdapter implements OdooAdapter {
         "Cancelled",
         "Converted",
         "Done",
+        "Merged",
+        "Unqualify",
+        "Enrolled",
       ]);
       next.closed = closedStages.has(patch.stage);
     }

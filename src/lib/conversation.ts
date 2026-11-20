@@ -62,12 +62,16 @@ const DONE_STAGES = new Set([
   "Cancelled",
   "Converted",
   "Done",
+  "Merged",
+  "Unqualify",
+  "Enrolled",
 ]);
 
 const WAITING_CUSTOMER = new Set([
   "Follow-Up Pending Customer",
   "Waiting",
   "On Hold",
+  "RNR",
 ]);
 
 const WAITING_US = new Set([
@@ -124,13 +128,27 @@ export function statusDot(bucket: StatusBucket): string {
   }
 }
 
-/** Last 4 digits from masked phone like +91 ******6683 */
-export function phoneLast4(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
+/** Last 4 visible digits from masked phone / WhatsApp title */
+export function phoneLast4(phoneOrTitle: string): string {
+  const m = phoneOrTitle.match(/(\d{2,}X+\d{2,}|\d{8,}|\*{3,}\d{2,4}|\d{4})\s*$/i);
+  if (m) {
+    const digits = m[1].replace(/X/gi, "").replace(/\*/g, "");
+    if (digits.length >= 2) return digits.slice(-4).padStart(Math.min(4, digits.length), "•");
+  }
+  const digits = phoneOrTitle.replace(/\D/g, "");
   return digits.slice(-4) || "????";
 }
 
 const EMOJI_ONLY = /^[\p{Emoji}\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+$/u;
+
+/** Strip decorative emoji, keep readable letters (🤗Paizzz🤗 → Paizzz) */
+export function extractReadableName(name: string): string {
+  const stripped = name
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, "")
+    .replace(/[_\W]+/g, " ")
+    .trim();
+  return stripped;
+}
 
 export function isMessyCustomerName(name: string): boolean {
   const n = name.trim();
@@ -139,7 +157,9 @@ export function isMessyCustomerName(name: string): boolean {
   if (/^whatsapp[:\s]/i.test(n)) return true;
   if (/^shopify\b/i.test(n)) return true;
   if (/^\d{6,}$/.test(n)) return true;
-  if (/^[+\d\s*#-]+$/.test(n)) return true;
+  if (/^[+\d\s*#X-]+$/i.test(n)) return true;
+  // Pure symbols / no letters
+  if (!/[A-Za-z\u00C0-\u024F]/.test(n) && !extractReadableName(n)) return true;
   return false;
 }
 
@@ -150,15 +170,21 @@ export function cleanCustomerName(
 ): string {
   const name = (partnerName || "").trim();
   if (name && !isMessyCustomerName(name)) {
-    // First name only for list density
-    return name.split(/\s+/)[0];
+    const readable = extractReadableName(name) || name;
+    return readable.split(/\s+/)[0];
   }
-  // Try extract from raw Odoo title if it has a name
+  if (name) {
+    const readable = extractReadableName(name);
+    if (readable && /[A-Za-z]/.test(readable)) {
+      return readable.split(/\s+/)[0];
+    }
+  }
   if (rawTitle) {
     const m = rawTitle.match(/WhatsApp:\s*([A-Za-z][A-Za-z.'-]{1,30})/i);
     if (m && !isMessyCustomerName(m[1])) return m[1];
   }
-  return `WhatsApp customer · ${phoneLast4(phone)}`;
+  const last4 = phoneLast4(phone || rawTitle || "");
+  return `WhatsApp customer · ${last4}`;
 }
 
 const MESSY_TITLE =
@@ -168,21 +194,25 @@ export function isMessyTitle(title: string): boolean {
   const t = title.trim();
   if (!t) return true;
   if (MESSY_TITLE.test(t)) return true;
-  if (/^WhatsApp:\s*[+\d*\s]+$/i.test(t)) return true;
+  if (/^WhatsApp:\s*[+\dX*\s]+$/i.test(t)) return true;
   if (/^Shopify\s+\d+/i.test(t)) return true;
   if (EMOJI_ONLY.test(t)) return true;
   if (/^\d{8,}$/.test(t)) return true;
+  // Auto order-update templates
+  if (/^Update on Your\b/i.test(t)) return true;
   return false;
 }
 
 function scrubCustomerText(text: string): string {
   return text
-    .replace(/\bwhatsapp\s*:\s*[+\d*\s]+/gi, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\bwhatsapp\s*:\s*[+\dX*\s]+/gi, "")
     .replace(/\bshopify\s+\d+/gi, "")
     .replace(/\bmy number is\s*[+\d*\s]+/gi, "")
-    .replace(/\+91\s*\*{0,}\s*\d+/gi, "")
+    .replace(/\+91\s*[\dX*\s]+/gi, "")
+    .replace(/\b91\d{0,2}X{2,}\d+/gi, "")
     .replace(/\b\d{8,}\b/g, "")
-    .replace(/^(hi|hello|hey)[,!.]?\s*/i, "")
+    .replace(/^(hi|hello|hey|hii)[,!.]?\s*/i, "")
     .replace(/\bi need help\.?\s*/gi, "")
     .replace(/\bplease help\.?\s*/gi, "")
     .replace(/\s*[.]\s*[.]/g, ".")
@@ -238,12 +268,31 @@ export function cleanSubject(input: {
   const fromDesc = scrubCustomerText(input.description || "");
 
   let snippet = shortenSnippet(first || fromDesc);
-  if (!snippet && !isMessyTitle(input.rawName)) {
-    snippet = shortenSnippet(input.rawName);
+  const rawOk =
+    Boolean(input.rawName) &&
+    !isMessyTitle(input.rawName) &&
+    input.rawName.trim().length >= 6;
+
+  // Prefer human Odoo subjects (e.g. "Regarding my order") over thin openers
+  if (rawOk) {
+    const rawSnippet = shortenSnippet(input.rawName) || input.rawName.trim();
+    if (
+      !snippet ||
+      snippet.length < 18 ||
+      WEAK_SNIPPET.test(snippet) ||
+      rawSnippet.toLowerCase().includes("order") ||
+      rawSnippet.toLowerCase().includes("return") ||
+      rawSnippet.toLowerCase().includes("refund")
+    ) {
+      snippet = rawSnippet;
+    }
   }
 
-  // Generic openers / follow-ups aren't useful as subjects
-  const generic = !snippet || WEAK_SNIPPET.test(snippet);
+  const generic =
+    !snippet ||
+    snippet.length < 3 ||
+    WEAK_SNIPPET.test(snippet) ||
+    /^(i|hi|hii|hello|ok|yes|yess)$/i.test(snippet);
 
   if (tag && snippet && !generic) {
     const snipLower = snippet.toLowerCase();
@@ -269,6 +318,9 @@ const SYSTEM_PATTERNS = [
   /^moved to stage\b/i,
   /^follow-up reminder/i,
   /^email delivery (failed|succeeded)/i,
+  /support team is currently offline/i,
+  /working hours,\s*9:30/i,
+  /^hey there!\s*👋/i,
 ];
 
 export function isSystemNoiseBody(body: string): boolean {
@@ -289,19 +341,26 @@ export function isSystemMessage(m: {
 }
 
 function normalizePhoneKey(phone: string): string {
+  // Keep X-masked patterns like 9188XXXXX12 as stable keys
+  const compact = phone.replace(/[^\dX]/gi, "").toUpperCase();
+  if (compact.length >= 8) return compact.slice(-12);
   const digits = phone.replace(/\D/g, "");
-  // Prefer last 10 for IN mobiles; fall back to last 4 when masked
   if (digits.length >= 10) return digits.slice(-10);
   if (digits.length >= 4) return `****${digits.slice(-4)}`;
-  return phone.toLowerCase().trim();
+  return "";
 }
 
 export function customerKey(phone: string, name: string): string {
+  const readable = extractReadableName(name || "").toLowerCase();
+  // Prefer readable name when present — real WA chats lack phones
+  if (readable && readable.length >= 2 && /[a-z]/.test(readable)) {
+    return `n:${readable}`;
+  }
   const p = normalizePhoneKey(phone);
   if (p) return `p:${p}`;
-  const n = name.trim().toLowerCase();
-  if (n && !isMessyCustomerName(n)) return `n:${n}`;
-  return `u:${phone || name || Math.random()}`;
+  const n = (name || "").trim().toLowerCase();
+  if (n) return `n:${n}`;
+  return `u:${phone || "unknown"}`;
 }
 
 function channelOf(raw: string): ChannelKind {
@@ -332,17 +391,25 @@ function ticketMessages(t: Ticket): TimelineMessage[] {
 }
 
 function waMessages(c: WhatsAppConversation): TimelineMessage[] {
-  return c.messages.map((m) => ({
-    id: `w${c.id}-m${m.id}`,
-    date: m.timestamp,
-    author: m.author,
-    author_type: m.from === "customer" ? "customer" : "agent",
-    body: m.body,
-    is_internal: false,
-    channel: "whatsapp" as const,
-    is_system: isSystemNoiseBody(m.body),
-    sourceWhatsappId: c.id,
-  }));
+  return c.messages.map((m) => {
+    const system =
+      m.author === "WaterScience" || isSystemNoiseBody(m.body);
+    return {
+      id: `w${c.id}-m${m.id}`,
+      date: m.timestamp,
+      author: m.author,
+      author_type: system
+        ? "system"
+        : m.from === "customer"
+          ? "customer"
+          : "agent",
+      body: m.body,
+      is_internal: false,
+      channel: system ? ("system" as const) : ("whatsapp" as const),
+      is_system: system,
+      sourceWhatsappId: c.id,
+    };
+  });
 }
 
 function pickPrimaryTicket(tickets: Ticket[]): Ticket {
@@ -630,19 +697,24 @@ export function filterConversations(
 /** Before/after examples for the report */
 export const TITLE_BEFORE_AFTER = [
   {
-    before: "WhatsApp: +91 ******6683",
-    afterCustomer: "Vikram",
-    afterSubject: "Installation · Need installation slot this week",
+    before: "WhatsApp: 9188XXXXX12",
+    afterCustomer: "Ragini",
+    afterSubject: "Installation · customer request",
   },
   {
-    before: "Shopify 8647780794486",
-    afterCustomer: "Priya",
-    afterSubject: "Order status · delivery delay",
+    before: "Regarding my order",
+    afterCustomer: "Nova",
+    afterSubject: "Order status · hasn't shipped yet",
   },
   {
-    before: "🔥🔥🔥",
-    afterCustomer: "WhatsApp customer · 5437",
-    afterSubject: "Leakage · water dripping from filter",
+    before: "WhatsApp: 9197XXXXX77 (partner 🤗Paizzz🤗)",
+    afterCustomer: "Paizzz",
+    afterSubject: "Reduced Flow · customer request",
+  },
+  {
+    before: "WhatsApp: 9189XXXXX36 (partner 🕉️)",
+    afterCustomer: "WhatsApp customer · 8936",
+    afterSubject: "Customer Unresponsive · customer request",
   },
 ];
 

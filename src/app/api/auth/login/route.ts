@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   await createSession({
     username: "helpdesk",
     displayName: "Satya",
-    agentId: 101,
+    agentId: 166, // Satya Jayanth Chilla in Odoo snapshot
   });
   return NextResponse.json({ ok: true, user: { displayName: "Satya" } });
 }

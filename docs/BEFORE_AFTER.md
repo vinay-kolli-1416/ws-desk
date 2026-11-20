@@ -1,10 +1,14 @@
-# Odoo naming pain — before → after
+# Odoo naming pain — before → after (real snapshot)
 
-| Raw Odoo title / name | Clean conversation |
-|----------------------|--------------------|
-| `WhatsApp: +91 ******6683` | **Vikram** — Installation · customer request |
-| `Shopify 8647780794486` | **Arun** — Order Status · Where is my order? |
-| `🔥🔥🔥` (emoji-only partner) | **WhatsApp customer · ####** — subject from tag/first real message |
-| Separate email ticket + WhatsApp chat for same phone | **One merged timeline** with email/WhatsApp icons per bubble |
-| Stage-change / OdooBot lines in the chatter | Hidden by default; optional **Show activity** toggle |
-| Stages: New, In Progress, Follow-Up Pending Customer, … | Pills: **Open**, **Waiting on customer**, **Waiting on us**, **Done** (raw stage in details) |
+Examples from the masked production export (`data/helpdesk_snapshot.json`).
+
+| Raw Odoo title / partner | What agents see |
+|--------------------------|-----------------|
+| `WhatsApp: 9188XXXXX12` (partner Ragini) | **Ragini** — `Installation · customer request` |
+| `Regarding my order` (partner Nova) | **Nova** — `Regarding my order` |
+| `WhatsApp: 9197XXXXX77` (partner `🤗Paizzz🤗`) | **Paizzz** — `Reduced Flow` / `Customer Unresponsive` |
+| `WhatsApp: 9189XXXXX36` (partner `🕉️`) | **WhatsApp customer · 8936** — clean fallback, no emoji title |
+| `WhatsApp: 9198XXXXX00` (partner `🙂`) | **WhatsApp customer · 9800** |
+| Separate email ticket + WhatsApp chat for same first name | **One merged timeline** with email / WhatsApp icons per bubble |
+| WaterScience offline auto-replies + stage/system chatter | Hidden by default; optional **Show activity** |
+| Stages: New, In Progress, Follow-Up Pending Customer, Closed, … | Pills: **Open**, **Waiting on customer**, **Waiting on us**, **Done** (raw Odoo stage in details) |
