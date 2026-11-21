@@ -410,11 +410,38 @@ function mergeDemoSessions(chats: WhatsAppChat[]): WhatsAppChat[] {
   return out;
 }
 
+function loadMentionMap(): Record<string, number[]> {
+  try {
+    const raw = JSON.parse(
+      fs.readFileSync(dataPath("ticket_mentions_snapshot.json"), "utf8")
+    );
+    return (raw.ticket_mentions || {}) as Record<string, number[]>;
+  } catch {
+    return {};
+  }
+}
+
+function applyMentionsToTickets(tickets: Ticket[]): Ticket[] {
+  const map = loadMentionMap();
+  if (!Object.keys(map).length) return tickets;
+  return tickets.map((t) => {
+    const fromSnap = map[String(t.id)];
+    if (!fromSnap?.length) return t;
+    const merged = [
+      ...new Set([...(t.mentioned_user_ids || []), ...fromSnap.map(Number)]),
+    ].filter((n) => Number.isFinite(n) && n > 0);
+    return { ...t, mentioned_user_ids: merged };
+  });
+}
+
 function loadBase() {
   const hd = JSON.parse(fs.readFileSync(dataPath("helpdesk_snapshot.json"), "utf8"));
   const wa = JSON.parse(fs.readFileSync(dataPath("whatsapp_snapshot.json"), "utf8"));
   const chats = mergeDemoSessions(
     (wa.chats as Record<string, unknown>[]).map(normalizeChat)
+  );
+  const tickets = applyMentionsToTickets(
+    (hd.tickets as Record<string, unknown>[]).map(normalizeTicket)
   );
   const consoleConfig: ConsoleConfig = {
     ...DEFAULT_CONSOLE_CONFIG,
@@ -449,7 +476,7 @@ function loadBase() {
   }
 
   return {
-    tickets: (hd.tickets as Record<string, unknown>[]).map(normalizeTicket),
+    tickets,
     chats,
     stages: hd.stages as StageDef[],
     teams: hd.teams as TeamDef[],

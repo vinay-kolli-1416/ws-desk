@@ -97,8 +97,9 @@ export function filterInboxRows(
 ) {
   let list = [...rows];
 
-  // tab is an Odoo stage name, "closed" (any fold), or "all"
-  if (tab === "closed") list = list.filter((r) => r.stage_fold);
+  // tab: "open" (all non-fold), "closed", "all", or a stage name
+  if (tab === "open") list = list.filter((r) => !r.stage_fold);
+  else if (tab === "closed") list = list.filter((r) => r.stage_fold);
   else if (tab && tab !== "all")
     list = list.filter((r) => r.stage_name === tab);
 
@@ -137,11 +138,18 @@ export function stageCounts(
   rows: InboxRow[],
   openStageNames: string[]
 ): Record<string, number> {
-  const counts: Record<string, number> = { closed: 0, all: rows.length };
+  const counts: Record<string, number> = {
+    open: 0,
+    closed: 0,
+    all: rows.length,
+  };
   for (const name of openStageNames) counts[name] = 0;
   for (const r of rows) {
     if (r.stage_fold) counts.closed += 1;
-    else if (counts[r.stage_name] != null) counts[r.stage_name] += 1;
+    else {
+      counts.open += 1;
+      if (counts[r.stage_name] != null) counts[r.stage_name] += 1;
+    }
   }
   return counts;
 }

@@ -17,6 +17,13 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { cn, relativeTime, priorityLabel, formatIst, deliveryTicks } from "@/lib/utils";
+import {
+  CannedBrowseButton,
+  CannedMenu,
+  fillCannedClient,
+  useCannedSlash,
+  type CannedItem,
+} from "@/components/CannedPicker";
 
 type Meta = {
   stages: { id: number; name: string; fold: boolean; team_ids: number[]; sequence: number }[];
@@ -126,7 +133,8 @@ export function InboxApp() {
     support: 0,
     all: 0,
   });
-  const [tab, setTab] = useState("New");
+  /** open = all open stages (default for My/All); all = open+closed (Support default) */
+  const [tab, setTab] = useState("open");
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState({
     team: "",
@@ -186,16 +194,11 @@ export function InboxApp() {
       .then((r) => r.json())
       .then((m) => {
         setMeta(m);
-        // Managers default to All Tickets; agents to My Tickets
-        if (
-          !deepTicket &&
-          (m.session?.role === "lead" || m.session?.role === "manager")
-        ) {
-          setScope("all");
-        }
+        // Agents land on My Tickets (Open). Managers still start on My Tickets
+        // per inventory; they can switch to All.
       })
       .catch(() => {});
-  }, [deepTicket]);
+  }, []);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -383,6 +386,29 @@ export function InboxApp() {
   const isClosedTab =
     tab === "closed" || closedStages.some((s) => s.name === tab);
 
+  const cannedItems: CannedItem[] = meta?.canned_responses || [];
+  const cannedCtx = {
+    agentName: meta?.session.displayName,
+    customerName: ticket?.clean_subject
+      ? conv?.display_name
+      : conv?.display_name,
+    ticketNumber: ticket?.ticket_ref || ticket?.id,
+  };
+  const canned = useCannedSlash(draft, cannedItems, setDraft, cannedCtx);
+
+  function insertCanned(item: CannedItem) {
+    const filled = fillCannedClient(item.substitution, cannedCtx);
+    setDraft((d) => {
+      if (/(?:^|\s)[:/][a-zA-Z0-9_-]*$/.test(d)) {
+        const next = d.replace(/(?:^|\s)[:/][a-zA-Z0-9_-]*$/, (m) =>
+          m.startsWith(" ") ? ` ${filled}` : filled
+        );
+        return next.startsWith(" ") ? next.trimStart() : next;
+      }
+      return d ? `${d}\n${filled}` : filled;
+    });
+  }
+
   return (
     <div className="flex h-full min-h-0 bg-[#F7F9FC]" data-testid="inbox-app">
       {/* List */}
@@ -410,7 +436,8 @@ export function InboxApp() {
                 data-testid={`scope-${s.id}`}
                 onClick={() => {
                   setScope(s.id);
-                  setTab("all");
+                  // My/All → Open; Support → all mentioned (open+closed)
+                  setTab(s.id === "support" ? "all" : "open");
                   setSelectedId(null);
                 }}
                 className={cn(
@@ -543,6 +570,22 @@ export function InboxApp() {
             className="flex gap-1 overflow-x-auto pb-0.5"
             data-testid="stage-tabs"
           >
+            <button
+              type="button"
+              data-testid="tab-open"
+              onClick={() => setTab("open")}
+              className={cn(
+                "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
+                tab === "open"
+                  ? "bg-[#004E91] text-white shadow-sm"
+                  : "text-slate-500 hover:bg-slate-100"
+              )}
+            >
+              Open
+              {counts.open != null ? (
+                <span className="ml-1.5 opacity-70">{counts.open}</span>
+              ) : null}
+            </button>
             {openStages.map((name) => (
               <button
                 key={name}
@@ -576,7 +619,7 @@ export function InboxApp() {
               >
                 Closed
                 {counts.closed != null ? (
-                  <span className="opacity-70">{counts.closed}</span>
+                  <span className="ml-1.5 opacity-70">{counts.closed}</span>
                 ) : null}
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>
@@ -698,7 +741,7 @@ export function InboxApp() {
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-600"
                   data-testid="readonly-banner"
                 >
-                  Read-only: not assigned to you or mentioned
+                  View only — you can reply on My Tickets or Support Tickets.
                 </div>
               ) : null}
               <div className="flex items-center gap-3">
@@ -931,7 +974,13 @@ export function InboxApp() {
                   </div>
                 ) : (
                   <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
-                    <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
+                    <div className="relative mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
+                      <CannedMenu
+                        open={canned.open}
+                        items={canned.filtered}
+                        onPick={canned.pick}
+                        testId="email-canned-menu"
+                      />
                       <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
                         <button
                           type="button"
@@ -959,6 +1008,11 @@ export function InboxApp() {
                           Note
                         </button>
                         <div className="ml-auto flex items-center gap-1">
+                          <CannedBrowseButton
+                            items={cannedItems}
+                            onPick={insertCanned}
+                            testId="email-canned-browse"
+                          />
                           <IconBtn
                             title="Templates"
                             onClick={() => setShowTemplates(true)}
@@ -982,8 +1036,8 @@ export function InboxApp() {
                         rows={3}
                         placeholder={
                           composerMode === "note"
-                            ? "Internal note… use @Name to mention"
-                            : "Write a reply…"
+                            ? "Internal note… @Name to mention · :canned"
+                            : "Write a reply… type :wsrefund or /wsrefund"
                         }
                         className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
                       />

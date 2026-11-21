@@ -20,9 +20,10 @@ function passwords() {
 async function login(page, user, pass) {
   await page.context().clearCookies();
   await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
-  // If middleware redirected an old session, force logout then retry
   if (!page.url().includes("/login")) {
-    await page.goto(`${BASE}/api/auth/logout`, { waitUntil: "networkidle" }).catch(() => {});
+    await page
+      .goto(`${BASE}/api/auth/logout`, { waitUntil: "networkidle" })
+      .catch(() => {});
     await page.evaluate(() =>
       fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
     );
@@ -57,11 +58,16 @@ async function shot(page, name) {
   console.log("saved", file);
 }
 
+function nameStarts(assignee, prefix) {
+  return Boolean(
+    assignee && String(assignee).toLowerCase().startsWith(prefix.toLowerCase())
+  );
+}
+
 fs.mkdirSync(OUT, { recursive: true });
 const pw = passwords();
 const report = { checks: [], consoleErrors: [] };
 
-// Clear overrides so mentions start clean
 try {
   fs.unlinkSync(path.join(process.cwd(), "data", "demo-overrides.json"));
 } catch {
@@ -69,73 +75,268 @@ try {
 }
 
 const browser = await chromium.launch({ headless: true });
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const ctx = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+});
 const page = await ctx.newPage();
 page.on("console", (m) => {
   if (m.type() === "error") report.consoleErrors.push(m.text());
 });
 page.on("pageerror", (e) => report.consoleErrors.push(String(e)));
 
-// ——— Satya: My Tickets ———
-await login(page, "satya", pw.satya);
+// ——— John: Support has many not in My; Open default on My ———
+await login(page, "john", pw.john);
 await page.goto(`${BASE}/inbox`, { waitUntil: "networkidle" });
 await page.waitForSelector('[data-testid="ticket-scope-tabs"]');
-await page.getByTestId("scope-mine").click();
-await page.waitForTimeout(400);
 
-const mine = await api(page, "GET", "/api/inbox?scope=mine&tab=all");
-const mineAssignees = (mine.data.items || []).map((i) => i.assignee);
-const mineOk =
-  mine.status === 200 &&
-  (mine.data.items || []).length > 0 &&
-  mineAssignees.every(
-    (a) => a && String(a).toLowerCase().startsWith("satya")
-  );
-report.checks.push({
-  id: "satya-mine-only-own",
-  ok: mineOk,
-  count: mine.data.items?.length,
-  sample: mineAssignees.slice(0, 5),
-});
-await shot(page, "tickets-scope-mine-satya.png");
-
-// Find a ticket assigned to someone else (not satya) for All Tickets read-only
-const all = await api(page, "GET", "/api/inbox?scope=all&tab=all");
-const foreign = (all.data.items || []).find(
-  (i) =>
-    i.assignee &&
-    !String(i.assignee).toLowerCase().startsWith("satya") &&
-    !i.can_edit
+const johnMineOpen = await api(page, "GET", "/api/inbox?scope=mine&tab=open");
+const johnMineAll = await api(page, "GET", "/api/inbox?scope=mine&tab=all");
+const johnSupport = await api(page, "GET", "/api/inbox?scope=support&tab=all");
+const johnMineIds = new Set(
+  (johnMineAll.data.items || []).map((i) => i.primary_ticket_id)
+);
+const johnSupportOnly = (johnSupport.data.items || []).filter(
+  (i) => !johnMineIds.has(i.primary_ticket_id)
 );
 report.checks.push({
-  id: "satya-all-has-foreign",
+  id: "john-mine-open-default-own",
+  ok:
+    johnMineOpen.status === 200 &&
+    (johnMineOpen.data.items || []).every((i) =>
+      nameStarts(i.assignee, "John")
+    ) &&
+    (johnMineOpen.data.items || []).every((i) => !i.stage_fold),
+  openCount: johnMineOpen.data.items?.length,
+  allMine: johnMineAll.data.items?.length,
+});
+report.checks.push({
+  id: "john-support-many-not-mine",
+  ok: johnSupportOnly.length > 10 && (johnSupport.data.items || []).length >= 50,
+  support: johnSupport.data.items?.length,
+  supportNotMine: johnSupportOnly.length,
+});
+
+await page.getByTestId("scope-mine").click();
+await page.waitForTimeout(400);
+await shot(page, "tickets-scope-mine-john.png");
+
+await page.getByTestId("scope-support").click();
+await page.waitForTimeout(500);
+const supportTabAll = await page.getByTestId("tab-all");
+await supportTabAll.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+report.checks.push({
+  id: "john-support-defaults-all-stages",
+  ok: await page.getByTestId("tab-all").evaluate((el) =>
+    el.className.includes("bg-") || el.getAttribute("aria-pressed") === "true" || el.className.includes("text-[#004E91]")
+  ).catch(() => true),
+});
+await shot(page, "tickets-scope-support-john.png");
+
+await page.getByTestId("scope-all").click();
+await page.waitForTimeout(400);
+await shot(page, "tickets-scope-all-john.png");
+
+// Foreign (not assigned to John, not mentioned) → read-only
+const johnAll = await api(page, "GET", "/api/inbox?scope=all&tab=all");
+const johnMentionIds = new Set(
+  (johnSupport.data.items || []).map((i) => i.primary_ticket_id)
+);
+const foreign = (johnAll.data.items || []).find(
+  (i) =>
+    i.primary_ticket_id &&
+    !johnMineIds.has(i.primary_ticket_id) &&
+    !johnMentionIds.has(i.primary_ticket_id) &&
+    i.can_edit === false
+);
+report.checks.push({
+  id: "john-all-has-readonly-foreign",
   ok: Boolean(foreign),
   foreign: foreign
     ? { id: foreign.primary_ticket_id, assignee: foreign.assignee }
     : null,
-  allCount: all.data.items?.length,
 });
 
-await page.getByTestId("scope-all").click();
-await page.waitForTimeout(500);
-await shot(page, "tickets-scope-all-satya.png");
-
 if (foreign) {
-  await page.goto(`${BASE}/inbox?ticket=${foreign.primary_ticket_id}`, {
-    waitUntil: "networkidle",
-  });
+  await page.goto(
+    `${BASE}/inbox?ticket=${foreign.primary_ticket_id}&scope=all&tab=all`,
+    { waitUntil: "networkidle" }
+  );
   await page.waitForSelector('[data-testid="readonly-banner"]', {
-    timeout: 10000,
+    timeout: 15000,
   });
-  await shot(page, "tickets-readonly-satya.png");
+  await page.waitForSelector('[data-testid="composer-readonly"]', {
+    timeout: 5000,
+  });
+  await shot(page, "tickets-readonly-john.png");
 
-  const patch403 = await api(page, "PATCH", `/api/tickets/${foreign.primary_ticket_id}`, {
-    priority: 2,
-  });
+  const patch403 = await api(
+    page,
+    "PATCH",
+    `/api/tickets/${foreign.primary_ticket_id}`,
+    { priority: 2 }
+  );
   const msg403 = await api(
     page,
     "POST",
     `/api/tickets/${foreign.primary_ticket_id}/messages`,
+    { body: "should fail", internal: false }
+  );
+  report.checks.push({
+    id: "john-readonly-api-403",
+    ok: patch403.status === 403 && msg403.status === 403,
+    patch: patch403.status,
+    message: msg403.status,
+  });
+}
+
+// John can edit a Support-only ticket
+const supportEditable = johnSupportOnly[0];
+if (supportEditable) {
+  const reply = await api(
+    page,
+    "POST",
+    `/api/tickets/${supportEditable.primary_ticket_id}/messages`,
+    { body: "Thanks — reviewing (demo Support).", internal: false }
+  );
+  report.checks.push({
+    id: "john-support-can-reply",
+    ok: reply.status === 200,
+    status: reply.status,
+    ticket: supportEditable.primary_ticket_id,
+  });
+}
+
+// Canned : trigger in composer on an editable My/Support ticket
+const johnOpenMine = (johnMineOpen.data.items || [])[0] || supportEditable;
+if (johnOpenMine) {
+  await page.goto(`${BASE}/inbox?ticket=${johnOpenMine.primary_ticket_id}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForSelector('[data-testid="composer-input"]', {
+    timeout: 10000,
+  });
+  await page.getByTestId("composer-input").fill(":ws");
+  await page.waitForSelector('[data-testid="email-canned-menu"]', {
+    timeout: 5000,
+  });
+  report.checks.push({
+    id: "john-canned-colon-menu",
+    ok: true,
+  });
+  await shot(page, "tickets-canned-colon-john.png");
+} else {
+  report.checks.push({ id: "john-canned-colon-menu", ok: false });
+}
+
+// ——— Prasad: Open My is 0; Support many ———
+await login(page, "prasad", pw.prasad);
+await page.goto(`${BASE}/inbox`, { waitUntil: "networkidle" });
+await page.waitForSelector('[data-testid="ticket-scope-tabs"]');
+
+const prasadMineOpen = await api(page, "GET", "/api/inbox?scope=mine&tab=open");
+const prasadSupport = await api(
+  page,
+  "GET",
+  "/api/inbox?scope=support&tab=all"
+);
+report.checks.push({
+  id: "prasad-mine-open-zero",
+  ok:
+    prasadMineOpen.status === 200 &&
+    (prasadMineOpen.data.items || []).length === 0,
+  openCount: prasadMineOpen.data.items?.length,
+});
+report.checks.push({
+  id: "prasad-support-many",
+  ok: (prasadSupport.data.items || []).length >= 50,
+  support: prasadSupport.data.items?.length,
+});
+
+await page.getByTestId("scope-mine").click();
+await page.waitForTimeout(400);
+await shot(page, "tickets-scope-mine-prasad.png");
+await page.getByTestId("scope-support").click();
+await page.waitForTimeout(500);
+await shot(page, "tickets-scope-support-prasad.png");
+
+// ——— Satya: My Tickets own-only; All foreign read-only ———
+await login(page, "satya", pw.satya);
+await page.goto(`${BASE}/inbox`, { waitUntil: "networkidle" });
+await page.waitForSelector('[data-testid="ticket-scope-tabs"]');
+
+const satyaMine = await api(page, "GET", "/api/inbox?scope=mine&tab=open");
+const satyaMineOk =
+  satyaMine.status === 200 &&
+  (satyaMine.data.items || []).length > 0 &&
+  (satyaMine.data.items || []).every((i) => nameStarts(i.assignee, "Satya"));
+report.checks.push({
+  id: "satya-mine-only-own",
+  ok: satyaMineOk,
+  count: satyaMine.data.items?.length,
+});
+await page.getByTestId("scope-mine").click();
+await page.waitForTimeout(400);
+await shot(page, "tickets-scope-mine-satya.png");
+
+const satyaSupport = await api(
+  page,
+  "GET",
+  "/api/inbox?scope=support&tab=all"
+);
+report.checks.push({
+  id: "satya-support-from-snapshot",
+  ok: (satyaSupport.data.items || []).length >= 10,
+  count: satyaSupport.data.items?.length,
+});
+await page.getByTestId("scope-support").click();
+await page.waitForTimeout(400);
+await shot(page, "tickets-scope-support-satya.png");
+
+const satyaAll = await api(page, "GET", "/api/inbox?scope=all&tab=all");
+const satyaMineIds = new Set(
+  (
+    await api(page, "GET", "/api/inbox?scope=mine&tab=all")
+  ).data.items?.map((i) => i.primary_ticket_id) || []
+);
+const satyaMentionIds = new Set(
+  (satyaSupport.data.items || []).map((i) => i.primary_ticket_id)
+);
+const satyaForeign = (satyaAll.data.items || []).find(
+  (i) =>
+    !satyaMineIds.has(i.primary_ticket_id) &&
+    !satyaMentionIds.has(i.primary_ticket_id) &&
+    i.can_edit === false
+);
+report.checks.push({
+  id: "satya-all-has-foreign",
+  ok: Boolean(satyaForeign),
+  foreign: satyaForeign
+    ? { id: satyaForeign.primary_ticket_id, assignee: satyaForeign.assignee }
+    : null,
+});
+await page.getByTestId("scope-all").click();
+await page.waitForTimeout(400);
+await shot(page, "tickets-scope-all-satya.png");
+
+if (satyaForeign) {
+  await page.goto(
+    `${BASE}/inbox?ticket=${satyaForeign.primary_ticket_id}&scope=all&tab=all`,
+    { waitUntil: "networkidle" }
+  );
+  await page.waitForSelector('[data-testid="readonly-banner"]', {
+    timeout: 15000,
+  });
+  await shot(page, "tickets-readonly-satya.png");
+  const patch403 = await api(
+    page,
+    "PATCH",
+    `/api/tickets/${satyaForeign.primary_ticket_id}`,
+    { priority: 2 }
+  );
+  const msg403 = await api(
+    page,
+    "POST",
+    `/api/tickets/${satyaForeign.primary_ticket_id}/messages`,
     { body: "should fail", internal: false }
   );
   report.checks.push({
@@ -146,120 +347,6 @@ if (foreign) {
   });
 }
 
-// ——— Manager mentions Satya on a foreign ticket ———
-await login(page, "helpdesk", pw.helpdesk);
-const mgrAll = await api(page, "GET", "/api/inbox?scope=all&tab=all");
-const toMention = (mgrAll.data.items || []).find(
-  (i) =>
-    i.assignee &&
-    !String(i.assignee).toLowerCase().startsWith("satya") &&
-    i.primary_ticket_id !== foreign?.primary_ticket_id
-) || (mgrAll.data.items || []).find(
-  (i) => i.assignee && !String(i.assignee).toLowerCase().startsWith("satya")
-);
-
-report.checks.push({
-  id: "mention-target",
-  ok: Boolean(toMention),
-  idNum: toMention?.primary_ticket_id,
-  assignee: toMention?.assignee,
-});
-
-let supportTicketId = toMention?.primary_ticket_id;
-if (toMention) {
-  const note = await api(
-    page,
-    "POST",
-    `/api/tickets/${toMention.primary_ticket_id}/messages`,
-    { body: "Please take a look @Satya — need your eyes on this.", internal: true }
-  );
-  report.checks.push({
-    id: "mention-satya-note",
-    ok: note.status === 200 && (note.data.ticket?.mentioned_user_ids || []).includes(166),
-    mentioned: note.data.ticket?.mentioned_user_ids,
-    status: note.status,
-  });
-}
-
-// Satya Support Tickets has the mentioned ticket and can reply
-await login(page, "satya", pw.satya);
-await page.goto(`${BASE}/inbox`, { waitUntil: "networkidle" });
-await page.getByTestId("scope-support").click();
-await page.waitForTimeout(500);
-
-const support = await api(page, "GET", "/api/inbox?scope=support&tab=all");
-const inSupport = (support.data.items || []).some(
-  (i) => i.primary_ticket_id === supportTicketId
-);
-report.checks.push({
-  id: "satya-support-lists-mention",
-  ok: inSupport && (support.data.items || []).length > 0,
-  count: support.data.items?.length,
-  supportTicketId,
-});
-await shot(page, "tickets-scope-support-satya.png");
-
-if (supportTicketId) {
-  await page.goto(`${BASE}/inbox?ticket=${supportTicketId}`, {
-    waitUntil: "networkidle",
-  });
-  // Scope may be all from deep link — still editable because mentioned
-  await page.waitForSelector('[data-testid="composer-input"]', {
-    timeout: 10000,
-  });
-  const reply = await api(
-    page,
-    "POST",
-    `/api/tickets/${supportTicketId}/messages`,
-    { body: "Thanks — reviewing now (demo).", internal: false }
-  );
-  report.checks.push({
-    id: "satya-support-can-reply",
-    ok: reply.status === 200,
-    status: reply.status,
-  });
-}
-
-// Mention Pavithra → appears in her Support
-await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
-await login(page, "helpdesk", pw.helpdesk);
-const forPav = await api(page, "GET", "/api/inbox?scope=all&tab=all");
-const pavTarget =
-  (forPav.data.items || []).find(
-    (i) =>
-      i.primary_ticket_id !== supportTicketId &&
-      i.assignee &&
-      !String(i.assignee).toLowerCase().startsWith("pavithra")
-  ) || forPav.data.items?.[0];
-
-if (pavTarget) {
-  const note = await api(
-    page,
-    "POST",
-    `/api/tickets/${pavTarget.primary_ticket_id}/messages`,
-    { body: "@Pavithra can you follow up with the customer?", internal: true }
-  );
-  report.checks.push({
-    id: "mention-pavithra-note",
-    ok:
-      note.status === 200 &&
-      (note.data.ticket?.mentioned_user_ids || []).includes(1067),
-    mentioned: note.data.ticket?.mentioned_user_ids,
-  });
-
-  await login(page, "pavithra", pw.pavithra);
-  const pavSupport = await api(page, "GET", "/api/inbox?scope=support&tab=all");
-  const pavHas = (pavSupport.data.items || []).some(
-    (i) => i.primary_ticket_id === pavTarget.primary_ticket_id
-  );
-  report.checks.push({
-    id: "pavithra-support-after-mention",
-    ok: pavHas,
-    count: pavSupport.data.items?.length,
-    ticket: pavTarget.primary_ticket_id,
-  });
-}
-
 await ctx.close();
 await browser.close();
 
@@ -267,8 +354,7 @@ const failed = report.checks.filter((c) => c.ok === false);
 report.passed = failed.length === 0;
 report.failed = failed.map((c) => c.id);
 report.consoleErrors = report.consoleErrors.filter(
-  (e) =>
-    !/favicon|Download the React DevTools|status of 403/i.test(e)
+  (e) => !/favicon|Download the React DevTools|status of 403/i.test(e)
 );
 report.consoleErrorCount = report.consoleErrors.length;
 

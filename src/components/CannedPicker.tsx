@@ -32,7 +32,8 @@ export function fillCannedClient(
 }
 
 /**
- * Slash-command canned picker. Watches draft for `/query` at end of text.
+ * Canned picker. Watches draft for `:query` or `/query` at end of text.
+ * Odoo uses `:wsrefund`; `/` is kept as an alias.
  */
 export function useCannedSlash(
   draft: string,
@@ -40,8 +41,9 @@ export function useCannedSlash(
   onInsert: (text: string) => void,
   ctx: { agentName?: string; customerName?: string; ticketNumber?: string | number }
 ) {
-  const match = draft.match(/(?:^|\s)\/([a-zA-Z0-9_-]*)$/);
-  const query = match ? match[1].toLowerCase() : null;
+  const match = draft.match(/(?:^|\s)([:/])([a-zA-Z0-9_-]*)$/);
+  const prefix = match ? match[1] : null;
+  const query = match ? match[2].toLowerCase() : null;
   const open = query !== null;
   const filtered = useMemo(() => {
     if (!open) return [];
@@ -52,13 +54,13 @@ export function useCannedSlash(
 
   function pick(item: CannedItem) {
     const filled = fillCannedClient(item.substitution, ctx);
-    const next = draft.replace(/(?:^|\s)\/[a-zA-Z0-9_-]*$/, (m) =>
+    const next = draft.replace(/(?:^|\s)[:/][a-zA-Z0-9_-]*$/, (m) =>
       m.startsWith(" ") ? ` ${filled}` : filled
     );
     onInsert(next.startsWith(" ") ? next.trimStart() : next);
   }
 
-  return { open, query, filtered, pick };
+  return { open, query, filtered, pick, prefix };
 }
 
 export function CannedMenu({
@@ -87,7 +89,7 @@ export function CannedMenu({
           className="flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-slate-50"
         >
           <span className="text-[13px] font-medium text-[#004E91]">
-            /{c.source}
+            :{c.source}
           </span>
           <span className="line-clamp-2 text-[12px] text-slate-500">
             {c.substitution}
@@ -127,9 +129,9 @@ export function CannedBrowseButton({
           "rounded-lg px-2.5 py-1 text-[12px] font-medium",
           open ? "bg-white text-[#004E91] shadow-sm" : "text-slate-500 hover:bg-white"
         )}
-        title="Canned responses (type /)"
+        title="Canned responses (type : or /)"
       >
-        /
+        :
       </button>
       {open ? (
         <div
@@ -148,7 +150,7 @@ export function CannedBrowseButton({
               className="flex w-full flex-col gap-0.5 px-3 py-2 text-left hover:bg-slate-50"
             >
               <span className="text-[13px] font-medium text-[#004E91]">
-                /{c.source}
+                :{c.source}
               </span>
               <span className="line-clamp-2 text-[12px] text-slate-500">
                 {c.substitution}

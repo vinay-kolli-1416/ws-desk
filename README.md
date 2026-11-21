@@ -4,13 +4,13 @@ Calm Customer Care demo. `ODOO_WRITE_ENABLED=false` — changes stay local only.
 
 ## What you get
 
-- **Inbox** — email tickets by Odoo helpdesk stages (New → Closed).
-- **WhatsApp Console** — Odoo `ws_whatsapp_helpdesk_console` parity:
-  - Tabs: **Open · Mine · Closed · Bot · Missed**
-  - Managers also get **Unassigned** + **Agents** (load vs cap 7, Active/Away, CSAT Great 855 / Okay 321 / Not good 311)
-  - Transfer with internal note, tag-required Close (unless exempt), Reopen ▾ Message/Templates, Create Ticket, Close → CSAT template + ticket
-  - Agent Active pulls queued Unassigned FIFO up to cap; least-loaded auto-assign simulation
-  - Settings (read-only): cap 7, business hours 09:30–18:30 IST
+- **Inbox — Support Tickets views** (this slice):
+  - **My Tickets** / **Support Tickets** / **All Tickets** (Odoo menu is “Support Ticket”)
+  - My & All default to **Open**; Support shows every mentioned ticket (open + closed) with Open/Closed/All filters
+  - Mentions from `data/ticket_mentions_snapshot.json` → `mentioned_user_ids` (72 tickets)
+  - Edit/reply on My + Support; **All Tickets is read-only** unless assigned or @mentioned (API-enforced). Managers retain full edit.
+  - Composer canned responses: type `:wsrefund` (Odoo) or `/wsrefund`
+- **WhatsApp Console** and overview/Active-Away are present in the demo build but out of scope for this pass.
 - **Dashboard** — team KPIs for managers; personal only for agents.
 
 ## Run
