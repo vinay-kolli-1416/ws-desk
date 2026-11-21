@@ -1,12 +1,14 @@
 # WaterScience Helpdesk (Demo)
 
-A calm, Linear/Front-style unified inbox for WaterScience Customer Care. Demo only — `ODOO_WRITE_ENABLED=false`, local writes only.
+Calm Linear/Front-style Customer Care demo. `ODOO_WRITE_ENABLED=false` — changes stay local.
 
 ## What you get
 
-- **Inbox** — one list mixing email tickets and WhatsApp chats; clean rows; Needs reply / Waiting / Done tabs; Filter popover; Details drawer; ⌘K actions
+- **Inbox** — email tickets by default (WhatsApp-origin tickets may appear with an icon); Needs reply / Waiting / Done; Filter; Details; ⌘K
+- **WhatsApp** — dedicated chats workspace; Needs reply / Waiting / Missed / Closed; Main | APS; linked-ticket chip; template picker when the 24h window is closed
 - **Dashboard** — four KPIs + one chart; leads see team, agents see personal only
-- Full demo actions: reply, note, templates, stage, assign, tags, priority, merge, create ticket from chat, close chat, 24h WhatsApp lock
+
+Demo actions: reply, note, templates, stage, assign, create/link ticket, close chat.
 
 ## Run
 
