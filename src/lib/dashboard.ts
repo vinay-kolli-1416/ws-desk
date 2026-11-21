@@ -1,6 +1,22 @@
-import type { Ticket, WhatsAppChat, AgentRosterEntry, MetaUser } from "./types";
+import type {
+  Ticket,
+  WhatsAppChat,
+  AgentRosterEntry,
+  MetaUser,
+  SessionUser,
+} from "./types";
 import { isOpenTicket, formatDurationMins } from "./utils";
 import { firstName } from "./names";
+import { consoleQueue, conversationCounts } from "./whatsapp";
+import { buildConversations } from "./wa-conversations";
+
+/** Team “Mine” KPI: open conversations that already have an assignee. */
+function buildConversationsOpenAssigned(chats: WhatsAppChat[]): number {
+  return buildConversations(chats).filter((g) => {
+    const p = g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
+    return p && consoleQueue(p) === "open" && Boolean(p.assigned_user_id);
+  }).length;
+}
 
 export function computeDashboard(
   tickets: Ticket[],
@@ -38,9 +54,30 @@ export function computeDashboard(
     (t) => t.sla_fail || t.sla_status === "failed"
   ).length;
 
-  const waNeedsReply = wa.filter((c) => c.chat_status === "needs_reply").length;
-  const waMissed = wa.filter((c) => c.chat_status === "missed").length;
-  const waOpen = wa.filter((c) => c.chat_status !== "closed").length;
+  // Same five Odoo console states as WhatsApp workspace (conversation-grouped)
+  const fakeSession: SessionUser = opts.scopeAgentId
+    ? {
+        username: "agent",
+        displayName: opts.scopeAgentName || "Agent",
+        agentId: opts.scopeAgentId,
+        role: "agent",
+      }
+    : {
+        username: "lead",
+        displayName: "Lead",
+        agentId: 0,
+        role: "lead",
+      };
+  const waConsoleCounts = conversationCounts(wa, fakeSession);
+  // Team overview Mine = assigned open conversations (agents working them)
+  const waOpen = waConsoleCounts.open;
+  const waMine = opts.scopeAgentId
+    ? waConsoleCounts.mine
+    : buildConversationsOpenAssigned(wa);
+  const waClosed = waConsoleCounts.closed;
+  const waBot = waConsoleCounts.bot;
+  const waMissed = waConsoleCounts.missed;
+  const waNeedsReply = waOpen; // back-compat alias
 
   // Bot CSAT from chats with ratings
   const ratings = chats
@@ -129,8 +166,18 @@ export function computeDashboard(
       : 0,
     byStage,
     waNeedsReply,
-    waMissed,
     waOpen,
+    waMine,
+    waClosed,
+    waBot,
+    waMissed,
+    waConsole: {
+      open: waOpen,
+      mine: waMine,
+      closed: waClosed,
+      bot: waBot,
+      missed: waMissed,
+    },
     csat,
     avgFirstResponseMins,
     avgFirstResponseLabel: formatDurationMins(avgFirstResponseMins),

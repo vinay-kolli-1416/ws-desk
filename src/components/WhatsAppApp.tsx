@@ -9,8 +9,15 @@ import {
   PanelRight,
   Lock,
   FileText,
+  Mail,
 } from "lucide-react";
-import { cn, relativeTime, deliveryTicks } from "@/lib/utils";
+import {
+  cn,
+  relativeTime,
+  consoleRelativeTime,
+  deliveryTicks,
+  avatarColor,
+} from "@/lib/utils";
 import { chatStatusLabel, WA_QUEUES } from "@/lib/whatsapp";
 
 type Meta = {
@@ -38,6 +45,8 @@ type Row = {
   last_message_at: string;
   preview: string;
   session_count?: number;
+  unread?: boolean;
+  console_queue?: string;
 };
 
 type ChatMessage = {
@@ -97,9 +106,10 @@ export function WhatsAppApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialId = searchParams.get("id");
+  const initialQueue = searchParams.get("queue") || "open";
 
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [queue, setQueue] = useState<string>("needs_reply");
+  const [queue, setQueue] = useState<string>(initialQueue);
   const [account, setAccount] = useState("all");
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Row[]>([]);
@@ -116,13 +126,35 @@ export function WhatsAppApp() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [tplPreview, setTplPreview] = useState<number | null>(null);
+  const [availability, setAvailability] = useState<"active" | "away">("active");
   const timelineRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch("/api/meta")
       .then((r) => r.json())
       .then(setMeta)
       .catch(() => {});
+    try {
+      const saved = localStorage.getItem("ws-wa-availability");
+      if (saved === "away" || saved === "active") setAvailability(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable)
+          return;
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const loadList = useCallback(async () => {
@@ -242,21 +274,73 @@ export function WhatsAppApp() {
         )}
       >
         <div className="shrink-0 space-y-3 border-b border-slate-100 px-4 py-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h1 className="text-[15px] font-semibold text-[#0f1c2e]">
+                WhatsApp
+              </h1>
+              <button
+                type="button"
+                data-testid="wa-to-inbox"
+                onClick={() => router.push("/inbox")}
+                className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#004E91] hover:underline"
+              >
+                <Mail className="h-3 w-3" />
+                Email Tickets
+              </button>
+            </div>
+            <button
+              type="button"
+              data-testid="wa-availability"
+              onClick={() => {
+                const next = availability === "active" ? "away" : "active";
+                setAvailability(next);
+                try {
+                  localStorage.setItem("ws-wa-availability", next);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium",
+                availability === "active"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+              )}
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  availability === "active" ? "bg-emerald-500" : "bg-amber-500"
+                )}
+              />
+              {availability === "active" ? "Active" : "Away"}
+            </button>
+          </div>
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
+              ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search chats…"
+              placeholder="name, phone or message (press /)"
               data-testid="wa-search"
               className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-3 text-sm outline-none focus:border-[#004E91]/40 focus:bg-white focus:ring-2 focus:ring-[#004E91]/15"
             />
           </div>
+
           <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
             {[
               { id: "all", label: "All" },
-              { id: "Main", label: `Main ${counts.main != null ? counts.main : ""}` },
-              { id: "APS", label: `APS ${counts.aps != null ? counts.aps : ""}` },
+              {
+                id: "Main",
+                label: `Main ${counts.main != null ? counts.main : ""}`,
+              },
+              {
+                id: "APS",
+                label: `APS ${counts.aps != null ? counts.aps : ""}`,
+              },
             ].map((a) => (
               <button
                 key={a.id}
@@ -274,7 +358,8 @@ export function WhatsAppApp() {
               </button>
             ))}
           </div>
-          <div className="flex gap-1 overflow-x-auto pb-0.5">
+
+          <div className="flex gap-1 overflow-x-auto pb-0.5" data-testid="wa-tabs">
             {queueTabs.map((t) => (
               <button
                 key={t.id}
@@ -301,50 +386,72 @@ export function WhatsAppApp() {
           ) : items.length === 0 ? (
             <p className="p-6 text-sm text-slate-400">No chats</p>
           ) : (
-            items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`wa-row-${item.id}`}
-                onClick={() => setSelectedId(item.id)}
-                className={cn(
-                  "flex w-full gap-3 border-b border-slate-50 px-4 py-3.5 text-left transition",
-                  selectedId === item.id ? "bg-[#F0F7FF]" : "hover:bg-slate-50/80"
-                )}
-              >
-                <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[13px] font-semibold text-emerald-700">
-                  {item.display_name.slice(0, 1)}
-                  {item.chat_status === "needs_reply" || item.pending_count > 0 ? (
-                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#E83848] ring-2 ring-white" />
-                  ) : null}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[14px] font-semibold text-[#0f1c2e]">
-                      {item.display_name}
-                    </span>
-                    <span className="ml-auto shrink-0 text-[11px] text-slate-400">
-                      {relativeTime(item.last_message_at)}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-2">
-                    <p className="min-w-0 flex-1 truncate text-[13px] text-slate-600">
-                      {item.preview || "—"}
-                    </p>
-                    {(item.session_count ?? 0) > 1 ? (
-                      <span className="shrink-0 text-[11px] text-slate-400">
-                        {item.session_count} sessions
-                      </span>
+            items.map((item) => {
+              const color = avatarColor(item.display_name || "?");
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={`wa-row-${item.id}`}
+                  onClick={() => setSelectedId(item.id)}
+                  className={cn(
+                    "flex w-full gap-3 border-b border-slate-50 px-4 py-3 text-left transition",
+                    selectedId === item.id
+                      ? "bg-[#F0F7FF]"
+                      : "hover:bg-slate-50/80"
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold",
+                      color.bg,
+                      color.fg
+                    )}
+                  >
+                    {(item.display_name || "?").slice(0, 1).toUpperCase()}
+                    {item.unread ? (
+                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#E83848] ring-2 ring-white" />
                     ) : null}
                   </div>
-                  {item.window_status === "expired" ? (
-                    <p className="mt-1 text-[11px] text-amber-700/80">
-                      Window closed
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[14px] font-semibold text-[#0f1c2e]">
+                        {item.display_name}
+                      </span>
+                      <span className="ml-auto shrink-0 text-[11px] tabular-nums text-slate-400">
+                        {consoleRelativeTime(item.last_message_at)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[13px] text-slate-600">
+                      {item.preview || "—"}
                     </p>
-                  ) : null}
-                </div>
-              </button>
-            ))
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                      <span>{item.masked_phone || "—"}</span>
+                      <span>·</span>
+                      <span>{item.assignee || "Unassigned"}</span>
+                      <span
+                        className={cn(
+                          "rounded px-1.5 py-0.5 font-medium",
+                          item.account_label === "APS"
+                            ? "bg-violet-50 text-violet-700"
+                            : "bg-sky-50 text-sky-700"
+                        )}
+                      >
+                        {item.account_label}
+                      </span>
+                      {(item.session_count ?? 0) > 1 ? (
+                        <span className="text-slate-400">
+                          · {item.session_count} sessions
+                        </span>
+                      ) : null}
+                      {item.window_status === "expired" ? (
+                        <span className="text-amber-700/80">· Window closed</span>
+                      ) : null}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
       </div>
@@ -383,7 +490,15 @@ export function WhatsAppApp() {
                     {chat.masked_phone}
                   </span>
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                    {chatStatusLabel(chat.chat_status)}
+                    {chatStatusLabel(
+                      chat.chat_status === "bot_handling"
+                        ? "bot"
+                        : chat.chat_status === "missed"
+                          ? "missed"
+                          : chat.chat_status === "closed"
+                            ? "closed"
+                            : "open"
+                    )}
                   </span>
                 </div>
                 {openLink ? (

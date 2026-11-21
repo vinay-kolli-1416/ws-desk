@@ -35,6 +35,38 @@ export function relativeTime(iso: string) {
   }
 }
 
+/** Odoo-console style: now, 1m, 6m, 2h, 3d */
+export function consoleRelativeTime(iso: string) {
+  try {
+    const d = parseISO(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
+    const secs = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (secs < 45) return "now";
+    const mins = Math.floor(secs / 60);
+    if (mins < 60) return `${mins}m`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 48) return `${hours}h`;
+    const days = Math.floor(hours / 24);
+    if (days < 14) return `${days}d`;
+    return formatDistanceToNowStrict(d, { addSuffix: false });
+  } catch {
+    return iso;
+  }
+}
+
+export function avatarColor(seed: string) {
+  const palette = [
+    { bg: "bg-[#E8F1FB]", fg: "text-[#004E91]" },
+    { bg: "bg-[#E8F7EF]", fg: "text-[#1B7A4E]" },
+    { bg: "bg-[#FDF0E8]", fg: "text-[#C45C26]" },
+    { bg: "bg-[#F3EAF8]", fg: "text-[#7A3FA0]" },
+    { bg: "bg-[#FDECEE]", fg: "text-[#C0394A]" },
+    { bg: "bg-[#EEF3F8]", fg: "text-[#3D5A73]" },
+  ];
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return palette[h % palette.length];
+}
+
 export function slaInfo(deadline?: string, failed?: boolean) {
   if (!deadline && !failed)
     return { label: "No SLA", tone: "muted" as const, breached: false };

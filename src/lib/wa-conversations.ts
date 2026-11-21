@@ -48,8 +48,8 @@ export interface WaConversation {
   messages: (WhatsAppMessage & { session_id: number; session_started?: string })[];
 }
 
-function statusRank(s: WhatsAppChat["chat_status"]): number {
-  switch (s) {
+function defaultRank(c: WhatsAppChat): number {
+  switch (c.chat_status) {
     case "needs_reply":
       return 0;
     case "waiting_on_customer":
@@ -64,10 +64,13 @@ function statusRank(s: WhatsAppChat["chat_status"]): number {
 }
 
 /** Pick the live-most-relevant session as primary for a group. */
-function pickPrimary(sessions: WhatsAppChat[]): WhatsAppChat {
+function pickPrimary(
+  sessions: WhatsAppChat[],
+  rank: (c: WhatsAppChat) => number = defaultRank
+): WhatsAppChat {
   return [...sessions].sort((a, b) => {
-    const ra = statusRank(a.chat_status);
-    const rb = statusRank(b.chat_status);
+    const ra = rank(a);
+    const rb = rank(b);
     if (ra !== rb) return ra - rb;
     return (
       new Date(b.last_message_at).getTime() -
@@ -76,7 +79,10 @@ function pickPrimary(sessions: WhatsAppChat[]): WhatsAppChat {
   })[0];
 }
 
-export function buildConversations(chats: WhatsAppChat[]): WaConversation[] {
+export function buildConversations(
+  chats: WhatsAppChat[],
+  opts: { rank?: (c: WhatsAppChat) => number } = {}
+): WaConversation[] {
   const map = new Map<string, WhatsAppChat[]>();
   for (const c of chats) {
     const key = conversationKey(c);
@@ -91,7 +97,7 @@ export function buildConversations(chats: WhatsAppChat[]): WaConversation[] {
         new Date(a.started || a.last_message_at).getTime() -
         new Date(b.started || b.last_message_at).getTime()
     );
-    const primary = pickPrimary(sessions);
+    const primary = pickPrimary(sessions, opts.rank);
     const messages = sessions.flatMap((s) =>
       (s.messages || []).map((m) => ({
         ...m,

@@ -222,6 +222,7 @@ let cache: {
 /**
  * Demo enrichment: fold a few closed sessions into active customers so the
  * UI can show one conversation with chronological session dividers.
+ * Also seed a couple of open Bot sessions (snapshot has 0 live ai_chat).
  */
 function mergeDemoSessions(chats: WhatsAppChat[]): WhatsAppChat[] {
   const byAccount = new Map<number, WhatsAppChat[]>();
@@ -263,6 +264,23 @@ function mergeDemoSessions(chats: WhatsAppChat[]): WhatsAppChat[] {
       }
     }
   }
+
+  // Seed Bot tab: flip 3 waiting open chats into ai_chat (demo only)
+  const botSeeds = out
+    .filter(
+      (c) =>
+        !c.is_closed &&
+        !c.ws_missed_chat &&
+        c.chat_status === "waiting_on_customer"
+    )
+    .slice(0, 3);
+  for (const c of botSeeds) {
+    c.session_state = "ai_chat";
+    c.chat_status = "bot_handling";
+    c.assigned_user_id = false;
+    c.assigned_user_name = false;
+  }
+
   return out;
 }
 

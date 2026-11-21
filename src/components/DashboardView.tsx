@@ -12,6 +12,16 @@ type Dash = {
   waNeedsReply: number;
   waMissed: number;
   waOpen: number;
+  waMine?: number;
+  waClosed?: number;
+  waBot?: number;
+  waConsole?: {
+    open: number;
+    mine: number;
+    closed: number;
+    bot: number;
+    missed: number;
+  };
   avgFirstResponseLabel: string;
   agentWorkload: { first_name: string; open: number; sla: number; wa: number; online: boolean }[];
   role?: string;
@@ -95,8 +105,8 @@ export function DashboardView() {
             testId: "avg-first-response",
           },
           {
-            label: data.personal ? "My WhatsApp open" : "WA needs reply",
-            value: data.personal ? String(data.waOpen) : String(data.waNeedsReply),
+            label: data.personal ? "My WhatsApp open" : "WA open",
+            value: String(data.waOpen),
           },
         ].map((k) => (
           <div
@@ -117,6 +127,31 @@ export function DashboardView() {
             </p>
           </div>
         ))}
+      </div>
+
+      <div
+        className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
+        data-testid="wa-console-kpis"
+      >
+        <h2 className="text-sm font-semibold text-[#0f1c2e]">WhatsApp console</h2>
+        <div className="mt-4 flex flex-wrap gap-6 text-sm text-slate-600">
+          {(
+            [
+              ["Open", data.waConsole?.open ?? data.waOpen],
+              ["Mine", data.waConsole?.mine ?? data.waMine ?? 0],
+              ["Closed", data.waConsole?.closed ?? data.waClosed ?? 0],
+              ["Bot", data.waConsole?.bot ?? data.waBot ?? 0],
+              ["Missed", data.waConsole?.missed ?? data.waMissed],
+            ] as [string, number][]
+          ).map(([label, n]) => (
+            <div key={label}>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                {label}
+              </p>
+              <p className="mt-1 text-2xl font-semibold text-[#0f1c2e]">{n}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -167,11 +202,9 @@ export function DashboardView() {
           </div>
         ) : (
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
-            <h2 className="text-sm font-semibold text-[#0f1c2e]">WhatsApp</h2>
+            <h2 className="text-sm font-semibold text-[#0f1c2e]">Focus</h2>
             <p className="mt-4 text-sm text-slate-600">
-              Needs Reply <strong className="text-[#0f1c2e]">{data.waNeedsReply}</strong>
-              <span className="mx-2 text-slate-300">·</span>
-              Missed <strong className="text-[#0f1c2e]">{data.waMissed}</strong>
+              Your open WhatsApp conversations and SLA items appear above.
             </p>
           </div>
         )}
