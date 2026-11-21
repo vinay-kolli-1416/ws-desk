@@ -1,18 +1,34 @@
 # WaterScience Helpdesk (Demo)
 
-Calm Linear/Front-style Customer Care demo. `ODOO_WRITE_ENABLED=false` — changes stay local.
+Calm Customer Care demo. `ODOO_WRITE_ENABLED=false` — changes stay local only.
 
 ## What you get
 
-- **Inbox** — email tickets by default (WhatsApp-origin tickets may appear with an icon). Tabs use real Odoo helpdesk stages for Customer Care: New, In Progress, Follow-Up Pending Customer, Follow-Up Pending Internal, On Hold, Return & Refund, plus Closed (Solved / Closed / Converted / Cancelled / Merged).
-- **WhatsApp** — matches Odoo `ws_whatsapp_helpdesk_console`: tabs Open · Mine · Closed · Bot · Missed; one conversation per customer per number (Main / APS); Active/Away toggle; `/` search.
-- **Details** — Stage / Priority / Assignee / Team labels, searchable Tags, Tickets + WhatsApp chats linked sections.
-- **Dashboard** — four KPIs + chart; leads see team, agents see personal only.
+- **Inbox** — email tickets by Odoo helpdesk stages (New → Closed).
+- **WhatsApp Console** — Odoo `ws_whatsapp_helpdesk_console` parity:
+  - Tabs: **Open · Mine · Closed · Bot · Missed**
+  - Managers also get **Unassigned** + **Agents** (load vs cap 7, Active/Away, CSAT Great 855 / Okay 321 / Not good 311)
+  - Transfer with internal note, tag-required Close (unless exempt), Reopen ▾ Message/Templates, Create Ticket, Close → CSAT template + ticket
+  - Agent Active pulls queued Unassigned FIFO up to cap; least-loaded auto-assign simulation
+  - Settings (read-only): cap 7, business hours 09:30–18:30 IST
+- **Dashboard** — team KPIs for managers; personal only for agents.
 
 ## Run
 
 ```bash
-npm install && npm run build && npm start   # :43147
+npm install && npm run build && PORT=43147 npm start
 ```
 
-Passwords: `.secrets/demo-accounts.env` (gitignored). Logins: `helpdesk` (lead), `satya` / `sairam` / `pavithra` / `john` / `koushik`.
+Demo logins (passwords in `.secrets/demo-accounts.env`, gitignored):
+
+| Username   | Role                         |
+|------------|------------------------------|
+| `helpdesk` | Lead / console manager       |
+| `prasad`   | Manager                      |
+| `satya`    | Agent                        |
+| `sairam`   | Agent                        |
+| `pavithra` | Agent                        |
+| `john`     | Agent                        |
+| `koushik`  | Agent                        |
+
+Snapshots: `data/whatsapp_snapshot.json`, `data/helpdesk_snapshot.json`.

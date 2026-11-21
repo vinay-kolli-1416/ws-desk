@@ -1,13 +1,21 @@
 import type { SessionUser, WhatsAppChat } from "./types";
 import { meaningfulPreview } from "./utils";
-import { isLead } from "./roles";
+import { isManager } from "./roles";
 import {
   buildConversations,
   type WaConversation,
 } from "./wa-conversations";
+import { consoleTabOf, isUnassigned } from "./console-tab";
 
-/** Odoo `ws_whatsapp_helpdesk_console` tabs. */
-export type WaQueue = "open" | "mine" | "closed" | "bot" | "missed";
+/** Odoo `ws_whatsapp_helpdesk_console` tabs (+ manager extras). */
+export type WaQueue =
+  | "open"
+  | "mine"
+  | "unassigned"
+  | "closed"
+  | "bot"
+  | "missed"
+  | "agents";
 
 export const WA_QUEUES: { id: WaQueue; label: string }[] = [
   { id: "open", label: "Open" },
@@ -17,7 +25,21 @@ export const WA_QUEUES: { id: WaQueue; label: string }[] = [
   { id: "missed", label: "Missed" },
 ];
 
-function agentOwnsChat(c: WhatsAppChat, session: SessionUser) {
+export const WA_MANAGER_QUEUES: { id: WaQueue; label: string }[] = [
+  { id: "open", label: "Open" },
+  { id: "mine", label: "Mine" },
+  { id: "unassigned", label: "Unassigned" },
+  { id: "closed", label: "Closed" },
+  { id: "bot", label: "Bot" },
+  { id: "missed", label: "Missed" },
+  { id: "agents", label: "Agents" },
+];
+
+export function queuesForSession(session: SessionUser) {
+  return isManager(session) ? WA_MANAGER_QUEUES : WA_QUEUES;
+}
+
+export function agentOwnsChat(c: WhatsAppChat, session: SessionUser) {
   if (c.assigned_user_id === session.agentId) return true;
   if (
     c.assigned_user_name &&
@@ -31,9 +53,13 @@ function agentOwnsChat(c: WhatsAppChat, session: SessionUser) {
 
 /**
  * Derive console tab for a session (mutually exclusive).
- * Missed > Bot > Closed > Open (routed & not closed).
+ * Prefer snapshot console_tab; Missed > Bot > Closed > Open.
  */
-export function consoleQueue(c: WhatsAppChat): Exclude<WaQueue, "mine"> {
+export function consoleQueue(c: WhatsAppChat): Exclude<WaQueue, "mine" | "unassigned" | "agents"> {
+  const tab = consoleTabOf(c);
+  if (tab === "missed" || tab === "bot" || tab === "closed" || tab === "open") {
+    return tab;
+  }
   if (c.ws_missed_chat || c.chat_status === "missed") return "missed";
   const state = (c.session_state || "").toLowerCase();
   const isBot =
@@ -49,23 +75,27 @@ export function customerSpokeLast(c: WhatsAppChat): boolean {
   const visible = [...(c.messages || [])]
     .reverse()
     .find((m) => !m.internal && m.from !== "system");
-  if (!visible) return (c.pending_count || 0) > 0;
+  if (!visible) return (c.pending_count || 0) > 0 || Boolean(c.needs_reply);
   return visible.from === "customer" || visible.sender_role === "customer";
 }
 
-/** Scope chats for console: lead sees all; agents see pickable + own. */
+/** Scope chats for console: managers see all; agents don't get Unassigned tab. */
 export function scopeForConsole(
   chats: WhatsAppChat[],
   session: SessionUser,
   queue: WaQueue | string
 ): WhatsAppChat[] {
-  if (isLead(session)) return chats;
+  if (queue === "agents") return [];
 
+  if (isManager(session)) {
+    if (queue === "unassigned") return chats.filter(isUnassigned);
+    return chats;
+  }
+
+  // Agents: no Unassigned tab — Open shows team open (Odoo shared visibility)
+  if (queue === "unassigned") return [];
   if (queue === "open") {
-    // Shared open queue agents can pick up (unassigned routed)
-    return chats.filter(
-      (c) => consoleQueue(c) === "open" && !c.assigned_user_id
-    );
+    return chats.filter((c) => consoleQueue(c) === "open");
   }
   if (queue === "mine") {
     return chats.filter(
@@ -80,14 +110,22 @@ export function scopeForConsole(
   }
   if (queue === "closed") {
     return chats.filter(
-      (c) => consoleQueue(c) === "closed" && agentOwnsChat(c, session)
+      (c) =>
+        consoleQueue(c) === "closed" &&
+        (agentOwnsChat(c, session) ||
+          c.handled_by_id === session.agentId ||
+          (c.handled_by_name &&
+            String(c.handled_by_name)
+              .toLowerCase()
+              .startsWith(session.displayName.toLowerCase())))
     );
   }
   return chats.filter(
     (c) =>
       agentOwnsChat(c, session) ||
-      (!c.assigned_user_id && consoleQueue(c) === "open") ||
-      consoleQueue(c) === "missed"
+      consoleQueue(c) === "open" ||
+      consoleQueue(c) === "missed" ||
+      consoleQueue(c) === "bot"
   );
 }
 
@@ -103,6 +141,8 @@ export function filterChats(
     list = list.filter(
       (c) => consoleQueue(c) === "open" && agentOwnsChat(c, opts.session!)
     );
+  } else if (qid === "unassigned") {
+    list = list.filter(isUnassigned);
   } else if (qid === "open") {
     list = list.filter((c) => consoleQueue(c) === "open");
   } else if (qid === "closed") {
@@ -157,7 +197,6 @@ export function filterConversations(
   queue: WaQueue | string,
   opts: { account?: string; q?: string; session?: SessionUser } = {}
 ): WaConversation[] {
-  // Group all, pick primary by console relevance, then filter by tab
   const allGrouped = buildConversations(chats, { rank: consoleRank });
   let groups = allGrouped;
 
@@ -177,6 +216,12 @@ export function filterConversations(
         consoleQueue(primary) === "open" &&
         agentOwnsChat(primary, opts.session!)
       );
+    });
+  } else if (qid === "unassigned") {
+    groups = groups.filter((g) => {
+      const primary =
+        g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
+      return primary && isUnassigned(primary);
     });
   } else if (qid === "open") {
     groups = groups.filter((g) => {
@@ -221,24 +266,26 @@ export function conversationCounts(
     return p && consoleQueue(p) === "open";
   });
 
-  const open =
-    isLead(session)
-      ? openAll
-      : openAll.filter((g) => {
-          const p =
-            g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
-          return p && !p.assigned_user_id;
-        });
+  const open = openAll;
 
   const mine = openAll.filter((g) => {
     const p = g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
     return p && agentOwnsChat(p, session);
   });
 
+  const unassigned = openAll.filter((g) => {
+    const p = g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
+    return p && isUnassigned(p);
+  });
+
   const closed = all.filter((g) => {
     const p = g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
     if (!p || consoleQueue(p) !== "closed") return false;
-    return isLead(session) || agentOwnsChat(p, session);
+    if (isManager(session)) return true;
+    return (
+      agentOwnsChat(p, session) ||
+      p.handled_by_id === session.agentId
+    );
   });
 
   const bot = all.filter((g) => {
@@ -256,9 +303,11 @@ export function conversationCounts(
   return {
     open: open.length,
     mine: mine.length,
+    unassigned: unassigned.length,
     closed: closed.length,
     bot: bot.length,
     missed: missed.length,
+    agents: 0,
     main: openSessions.filter((c) => c.account_label === "Main").length,
     aps: openSessions.filter((c) => c.account_label === "APS").length,
   };
@@ -270,6 +319,8 @@ export function chatStatusLabel(s: string) {
       return "Open";
     case "mine":
       return "Mine";
+    case "unassigned":
+      return "Unassigned";
     case "needs_reply":
       return "Needs Reply";
     case "waiting_on_customer":
@@ -295,7 +346,9 @@ export function chatStatusLabel(s: string) {
 export function conversationListItem(c: WaConversation) {
   const primary =
     c.sessions.find((s) => s.id === c.primary_chat_id) || c.sessions[0];
-  const unread = primary ? customerSpokeLast(primary) : c.pending_count > 0;
+  const unread =
+    (primary ? customerSpokeLast(primary) : c.pending_count > 0) ||
+    Boolean(primary?.needs_reply);
   const assignee =
     c.assignee ||
     (typeof primary?.assigned_user_name === "string"
@@ -320,7 +373,10 @@ export function conversationListItem(c: WaConversation) {
     last_message_at: c.last_message_at,
     preview: c.preview,
     unread,
+    needs_reply: Boolean(primary?.needs_reply) || unread,
     console_queue: primary ? consoleQueue(primary) : "closed",
+    tags: primary?.tags || [],
+    ws_tag_exempt: Boolean(primary?.ws_tag_exempt),
   };
 }
 

@@ -1,10 +1,10 @@
 import fs from "fs";
 import path from "path";
 import type { SessionUser, UserRole } from "./types";
-import { isLead, roleLabel } from "./roles";
+import { isLead, isManager, roleLabel } from "./roles";
 
 export type { UserRole };
-export { isLead, roleLabel };
+export { isLead, isManager, roleLabel };
 
 export interface DemoAccount {
   username: string;
@@ -27,7 +27,14 @@ export const LEAD_ACCOUNT: Omit<DemoAccount, "password"> = {
   username: "helpdesk",
   displayName: "Team Lead",
   role: "lead",
-  agentId: 0,
+  agentId: 2, // Administrator — console manager_user_ids
+};
+
+export const MANAGER_ACCOUNT: Omit<DemoAccount, "password"> = {
+  username: "prasad",
+  displayName: "Prasad",
+  role: "manager",
+  agentId: 127,
 };
 
 function secretsPath() {
@@ -67,12 +74,17 @@ export function loadDemoAccounts(): DemoAccount[] {
       "",
   };
 
+  const manager: DemoAccount = {
+    ...MANAGER_ACCOUNT,
+    password: passwords.prasad || "",
+  };
+
   const agents: DemoAccount[] = AGENT_ROSTER.map((a) => ({
     ...a,
     password: passwords[a.username] || "",
   }));
 
-  return [lead, ...agents];
+  return [lead, manager, ...agents];
 }
 
 export function authenticate(

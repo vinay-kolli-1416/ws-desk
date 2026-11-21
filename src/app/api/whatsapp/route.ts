@@ -6,9 +6,11 @@ import {
   conversationListItem,
   conversationCounts,
   scopeForConsole,
-  WA_QUEUES,
+  queuesForSession,
   type WaQueue,
 } from "@/lib/whatsapp";
+import { agentsBoard } from "@/lib/console";
+import { isManager } from "@/lib/roles";
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -20,10 +22,30 @@ export async function GET(req: Request) {
   const account = url.searchParams.get("account") || "all";
   const q = url.searchParams.get("q") || undefined;
 
+  const queues = queuesForSession(session);
+  const counts = conversationCounts(listChats(), session);
+
+  if (queue === "agents") {
+    if (!isManager(session)) {
+      return NextResponse.json({ error: "Managers only" }, { status: 403 });
+    }
+    const board = agentsBoard(session);
+    return NextResponse.json({
+      items: [],
+      count: 0,
+      counts,
+      queues,
+      board,
+      role: session.role,
+      isManager: true,
+      demoMode: true,
+    });
+  }
+
   const scoped = scopeForConsole(listChats(), session, queue);
-  // Include sibling sessions for grouping (same customer)
   const forGrouping = (() => {
-    if (queue === "closed" || queue === "missed") return scoped;
+    if (queue === "closed" || queue === "missed" || queue === "unassigned")
+      return scoped;
     const closed = scopeForConsole(listChats(), session, "closed");
     return [...scoped, ...closed].filter(
       (c, i, arr) => arr.findIndex((x) => x.id === c.id) === i
@@ -36,14 +58,14 @@ export async function GET(req: Request) {
     session,
   });
 
-  const counts = conversationCounts(listChats(), session);
-
   return NextResponse.json({
     items: filtered.map(conversationListItem),
     count: filtered.length,
     counts,
-    queues: WA_QUEUES,
+    queues,
+    board: isManager(session) ? agentsBoard(session) : undefined,
     role: session.role,
+    isManager: isManager(session),
     demoMode: true,
   });
 }

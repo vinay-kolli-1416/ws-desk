@@ -2,9 +2,11 @@ import fs from "fs";
 import path from "path";
 import { cleanCustomerName } from "./names";
 import type {
+  AgentAvailability,
   AgentRosterEntry,
   CannedResponse,
   ChatPatch,
+  ConsoleConfig,
   MailTemplate,
   MetaUser,
   StageDef,
@@ -27,6 +29,7 @@ interface DemoOverrides {
   createdTickets: Ticket[];
   createdChats: WhatsAppChat[];
   deletedTicketIds: number[];
+  agentAvailability?: AgentAvailability[];
 }
 
 function dataPath(...parts: string[]) {
@@ -147,15 +150,36 @@ function normalizeTicket(raw: Record<string, unknown>): Ticket {
 
 function normalizeChat(raw: Record<string, unknown>): WhatsAppChat {
   const name = String(raw.customer_name || "Customer");
+  const consoleTab = raw.console_tab ? String(raw.console_tab) : undefined;
   let status = String(raw.chat_status || "closed");
-  if (status === "bot" || status === "bot_handling" || raw.session_state === "ai_chat" || raw.session_state === "new") {
-    if (!raw.is_closed && status !== "missed" && status !== "closed") {
+  if (
+    status === "bot" ||
+    status === "bot_handling" ||
+    raw.session_state === "ai_chat" ||
+    raw.session_state === "new" ||
+    consoleTab === "bot"
+  ) {
+    if (!raw.is_closed && status !== "missed" && status !== "closed" && consoleTab !== "missed") {
       status = "bot_handling";
     }
   }
-  const chatStatus = (["needs_reply","waiting_on_customer","missed","bot_handling","closed"].includes(status)
+  const chatStatus = ([
+    "needs_reply",
+    "waiting_on_customer",
+    "missed",
+    "bot_handling",
+    "closed",
+  ].includes(status)
     ? status
-    : "closed") as WhatsAppChat["chat_status"];
+    : consoleTab === "open"
+      ? "needs_reply"
+      : "closed") as WhatsAppChat["chat_status"];
+  const assignedId =
+    tupleId(raw.assigned_user_id) ||
+    (typeof raw.assigned_user_id === "number" ? raw.assigned_user_id : false);
+  const handledId =
+    tupleId(raw.handled_by_id) ||
+    (typeof raw.handled_by_id === "number" ? raw.handled_by_id : false);
   return {
     id: Number(raw.id),
     channel_id: Number(raw.channel_id || raw.id),
@@ -166,19 +190,25 @@ function normalizeChat(raw: Record<string, unknown>): WhatsAppChat {
     masked_phone: String(raw.masked_phone || ""),
     customer_key: String(raw.customer_key || ""),
     chat_status: chatStatus,
-    window_status: (raw.window_status === "expired" ? "expired" : "active"),
+    window_status: raw.window_status === "expired" ? "expired" : "active",
     window_valid_until: raw.window_valid_until
       ? String(raw.window_valid_until)
       : undefined,
     pending_count: Number(raw.pending_count || 0),
-    assigned_user_id: tupleId(raw.assigned_user_id) || (typeof raw.assigned_user_id === "number" ? raw.assigned_user_id : false),
+    needs_reply: Boolean(raw.needs_reply),
+    assigned_user_id: assignedId,
     assigned_user_name: raw.assigned_user_name
       ? String(raw.assigned_user_name)
       : false,
+    handled_by_id: handledId || false,
     handled_by_name: raw.handled_by_name ? String(raw.handled_by_name) : undefined,
-    ticket_id: tupleId(raw.ticket_id) || (typeof raw.ticket_id === "number" ? raw.ticket_id : false),
-    is_closed: Boolean(raw.is_closed),
-    ws_missed_chat: Boolean(raw.ws_missed_chat),
+    ticket_id:
+      tupleId(raw.ticket_id) ||
+      (typeof raw.ticket_id === "number" ? raw.ticket_id : false),
+    is_closed: Boolean(raw.is_closed) || consoleTab === "closed",
+    ws_missed_chat: Boolean(raw.ws_missed_chat) || consoleTab === "missed",
+    ws_tag_exempt: Boolean(raw.ws_tag_exempt),
+    console_tab: consoleTab,
     session_state: raw.session_state ? String(raw.session_state) : undefined,
     started: raw.started ? String(raw.started) : undefined,
     queued_at: raw.queued_at ? String(raw.queued_at) : undefined,
@@ -192,7 +222,16 @@ function normalizeChat(raw: Record<string, unknown>): WhatsAppChat {
     ws_feedback_rating: raw.ws_feedback_rating
       ? String(raw.ws_feedback_rating)
       : false,
+    ws_manager_feedback_rating: raw.ws_manager_feedback_rating
+      ? String(raw.ws_manager_feedback_rating)
+      : false,
+    ws_manager_feedback_notes: raw.ws_manager_feedback_notes
+      ? String(raw.ws_manager_feedback_notes)
+      : "",
     ws_agent_goal: raw.ws_agent_goal ? String(raw.ws_agent_goal) : undefined,
+    ws_avoid_user_id:
+      tupleId(raw.ws_avoid_user_id) ||
+      (typeof raw.ws_avoid_user_id === "number" ? raw.ws_avoid_user_id : false),
     link_candidates: Array.isArray(raw.link_candidates)
       ? (raw.link_candidates as WhatsAppChat["link_candidates"])
       : [],
@@ -201,6 +240,19 @@ function normalizeChat(raw: Record<string, unknown>): WhatsAppChat {
       : [],
   };
 }
+
+const DEFAULT_CONSOLE_CONFIG: ConsoleConfig = {
+  max_open_chats: 7,
+  business_hours: {
+    start: "09:30",
+    end: "18:30",
+    timezone: "Asia/Kolkata",
+    days: "Mon-Sun",
+  },
+  tag_required_since: "2026-10-30 05:32:56",
+  manager_user_ids: [2, 127, 805],
+  csat_totals: { great: 855, okay: 321, not_good: 311 },
+};
 
 let cache: {
   tickets: Ticket[];
@@ -216,6 +268,9 @@ let cache: {
   accounts: WaAccount[];
   roster: AgentRosterEntry[];
   users: MetaUser[];
+  consoleConfig: ConsoleConfig;
+  agentAvailability: AgentAvailability[];
+  tabCountsLive: Record<string, number>;
   loadedAt: number;
 } | null = null;
 
@@ -265,20 +320,81 @@ function mergeDemoSessions(chats: WhatsAppChat[]): WhatsAppChat[] {
     }
   }
 
-  // Seed Bot tab: flip 3 waiting open chats into ai_chat (demo only)
-  const botSeeds = out
-    .filter(
-      (c) =>
-        !c.is_closed &&
-        !c.ws_missed_chat &&
-        c.chat_status === "waiting_on_customer"
-    )
-    .slice(0, 3);
-  for (const c of botSeeds) {
-    c.session_state = "ai_chat";
-    c.chat_status = "bot_handling";
-    c.assigned_user_id = false;
-    c.assigned_user_name = false;
+  // Seed Bot tab when snapshot has 0 live bot sessions
+  const liveBot = out.filter(
+    (c) =>
+      !c.is_closed &&
+      (c.console_tab === "bot" ||
+        c.chat_status === "bot_handling" ||
+        c.session_state === "ai_chat" ||
+        c.session_state === "new")
+  ).length;
+  if (liveBot === 0) {
+    const botSeeds = out
+      .filter(
+        (c) =>
+          c.console_tab === "open" &&
+          !c.is_closed &&
+          !c.ws_missed_chat &&
+          c.assigned_user_id
+      )
+      .slice(0, 3);
+    for (const c of botSeeds) {
+      c.session_state = "ai_chat";
+      c.chat_status = "bot_handling";
+      c.console_tab = "bot";
+      c.assigned_user_id = false;
+      c.assigned_user_name = false;
+    }
+  }
+
+  // Seed Unassigned queue (live often 0) from overloaded agents
+  const unassignedLive = out.filter(
+    (c) => c.console_tab === "open" && !c.is_closed && !c.assigned_user_id
+  ).length;
+  if (unassignedLive === 0) {
+    const candidates = out
+      .filter(
+        (c) =>
+          c.console_tab === "open" &&
+          !c.is_closed &&
+          typeof c.assigned_user_id === "number" &&
+          (c.assigned_user_id === 166 || c.assigned_user_id === 1056)
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.last_message_at).getTime() -
+          new Date(b.last_message_at).getTime()
+      )
+      .slice(0, 5);
+    const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+    for (const c of candidates) {
+      c.assigned_user_id = false;
+      c.assigned_user_name = false;
+      c.queued_at = c.queued_at || now;
+      c.console_tab = "open";
+      c.session_state = "routed";
+    }
+  }
+
+  // Keep Satya visually over cap for Agents board demo (~9/7)
+  const satyaOpen = out.filter(
+    (c) => c.console_tab === "open" && !c.is_closed && c.assigned_user_id === 166
+  );
+  if (satyaOpen.length < 9) {
+    const borrow = out
+      .filter(
+        (c) =>
+          c.console_tab === "open" &&
+          !c.is_closed &&
+          typeof c.assigned_user_id === "number" &&
+          c.assigned_user_id !== 166
+      )
+      .slice(0, 9 - satyaOpen.length);
+    for (const c of borrow) {
+      c.assigned_user_id = 166;
+      c.assigned_user_name = "Satya Jayanth Chilla";
+    }
   }
 
   return out;
@@ -290,6 +406,38 @@ function loadBase() {
   const chats = mergeDemoSessions(
     (wa.chats as Record<string, unknown>[]).map(normalizeChat)
   );
+  const consoleConfig: ConsoleConfig = {
+    ...DEFAULT_CONSOLE_CONFIG,
+    ...(wa.console_config || {}),
+    csat_totals: {
+      ...DEFAULT_CONSOLE_CONFIG.csat_totals,
+      ...((wa.console_config && wa.console_config.csat_totals) || {}),
+    },
+  };
+  let agentAvailability: AgentAvailability[] = Array.isArray(
+    wa.agent_availability
+  )
+    ? (wa.agent_availability as AgentAvailability[]).map((a) => ({
+        ...a,
+        max_open_chats: a.max_open_chats || consoleConfig.max_open_chats,
+      }))
+    : [];
+  // Ensure console managers appear on Agents board (Administrator / lead)
+  if (!agentAvailability.some((a) => a.user_id === 2)) {
+    agentAvailability = [
+      {
+        user_id: 2,
+        name: "Team Lead",
+        first_name: "Lead",
+        role: "manager",
+        is_active: true,
+        open_chats: 0,
+        max_open_chats: consoleConfig.max_open_chats,
+      },
+      ...agentAvailability,
+    ];
+  }
+
   return {
     tickets: (hd.tickets as Record<string, unknown>[]).map(normalizeTicket),
     chats,
@@ -306,6 +454,9 @@ function loadBase() {
     accounts: wa.accounts as WaAccount[],
     roster: hd.agent_roster as AgentRosterEntry[],
     users: hd.users as MetaUser[],
+    consoleConfig,
+    agentAvailability,
+    tabCountsLive: (wa.tab_counts_live || {}) as Record<string, number>,
   };
 }
 
@@ -343,6 +494,7 @@ function applyOverrides(): typeof cache {
     chatMap.set(c.id, { ...c, messages: [...c.messages, ...extraMsgs] });
   }
 
+  const oAvail = o.agentAvailability;
   return {
     ...base,
     tickets: [...ticketMap.values()].sort(
@@ -354,6 +506,7 @@ function applyOverrides(): typeof cache {
         new Date(b.last_message_at).getTime() -
         new Date(a.last_message_at).getTime()
     ),
+    agentAvailability: oAvail?.length ? oAvail : base.agentAvailability,
     loadedAt: Date.now(),
   };
 }
@@ -480,9 +633,12 @@ export function patchChat(id: number, patch: ChatPatch): WhatsAppChat {
   if (!existing) throw new Error("Chat not found");
   const o = readOverrides();
   const key = String(existing.id);
+  const normalized: Partial<WhatsAppChat> = { ...(patch as Partial<WhatsAppChat>) };
+  if (patch.queued_at === false) normalized.queued_at = undefined;
+  if (patch.closed_at === false) normalized.closed_at = undefined;
   o.chats[key] = {
     ...(o.chats[key] || {}),
-    ...patch,
+    ...normalized,
     last_message_at: new Date().toISOString().replace("T", " ").slice(0, 19),
   };
   writeOverrides(o);
@@ -691,4 +847,24 @@ export function fillCanned(text: string, agentFirstName: string) {
     .replace(/%attender\.name%/gi, agentFirstName)
     .replace(/\{\{agent\}\}/gi, agentFirstName)
     .replace(/\{\{1\}\}/g, agentFirstName);
+}
+
+export function getConsoleConfig(): ConsoleConfig {
+  return getStore().consoleConfig;
+}
+
+export function getAgentAvailability(): AgentAvailability[] {
+  return getStore().agentAvailability;
+}
+
+export function setAgentAvailability(list: AgentAvailability[]) {
+  const o = readOverrides();
+  o.agentAvailability = list;
+  writeOverrides(o);
+  invalidateStore();
+  return getAgentAvailability();
+}
+
+export function getTabCountsLive() {
+  return getStore().tabCountsLive;
 }

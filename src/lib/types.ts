@@ -1,4 +1,4 @@
-export type UserRole = "lead" | "agent";
+export type UserRole = "lead" | "agent" | "manager";
 export type Priority = 0 | 1 | 2 | 3;
 export type SlaLineStatus = "ongoing" | "reached" | "failed" | "breached";
 export type ChatStatus =
@@ -8,12 +8,37 @@ export type ChatStatus =
   | "bot_handling"
   | "closed";
 export type WindowStatus = "active" | "expired";
+export type ConsoleTab = "open" | "closed" | "bot" | "missed";
+export type FeedbackRating = "great" | "okay" | "not_good";
 
 export interface SessionUser {
   username: string;
   displayName: string;
   agentId: number;
   role: UserRole;
+}
+
+export interface ConsoleConfig {
+  max_open_chats: number;
+  business_hours: {
+    start: string;
+    end: string;
+    timezone: string;
+    days: string;
+  };
+  tag_required_since: string;
+  manager_user_ids: number[];
+  csat_totals: { great: number; okay: number; not_good: number };
+}
+
+export interface AgentAvailability {
+  user_id: number;
+  name: string;
+  first_name: string;
+  role: string;
+  is_active: boolean;
+  open_chats: number;
+  max_open_chats: number;
 }
 
 export interface StageDef {
@@ -165,12 +190,16 @@ export interface WhatsAppChat {
   window_status: WindowStatus;
   window_valid_until?: string;
   pending_count: number;
+  needs_reply?: boolean;
   assigned_user_id: number | false;
   assigned_user_name: string | false;
+  handled_by_id?: number | false;
   handled_by_name?: string;
   ticket_id: number | false;
   is_closed: boolean;
   ws_missed_chat: boolean;
+  ws_tag_exempt?: boolean;
+  console_tab?: ConsoleTab | string;
   session_state?: string;
   started?: string;
   queued_at?: string;
@@ -182,7 +211,10 @@ export interface WhatsAppChat {
   ws_known_product?: string;
   ws_topic_family?: string;
   ws_feedback_rating?: string | false;
+  ws_manager_feedback_rating?: FeedbackRating | string | false;
+  ws_manager_feedback_notes?: string;
   ws_agent_goal?: string;
+  ws_avoid_user_id?: number | false;
   link_candidates: LinkCandidate[];
   messages: WhatsAppMessage[];
 }
@@ -256,9 +288,21 @@ export interface ChatPatch {
   chat_status?: ChatStatus;
   assigned_user_id?: number | false;
   assigned_user_name?: string | false;
+  handled_by_id?: number | false;
+  handled_by_name?: string;
   is_closed?: boolean;
+  ws_missed_chat?: boolean;
   window_status?: WindowStatus;
   pending_count?: number;
   ticket_id?: number | false;
   tags?: string[];
+  console_tab?: ConsoleTab | string;
+  session_state?: string;
+  queued_at?: string | false;
+  closed_at?: string | false;
+  ws_manager_feedback_rating?: FeedbackRating | string | false;
+  ws_manager_feedback_notes?: string;
+  ws_feedback_rating?: string | false;
+  ws_avoid_user_id?: number | false;
+  needs_reply?: boolean;
 }

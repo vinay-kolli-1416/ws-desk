@@ -10,6 +10,8 @@ import {
   Lock,
   FileText,
   Mail,
+  Users,
+  Settings,
 } from "lucide-react";
 import {
   cn,
@@ -29,7 +31,13 @@ type Meta = {
   }[];
   canned_responses: { id: number; source: string; substitution: string }[];
   agents: { id: number; name: string; first_name: string; online: boolean }[];
-  session: { displayName: string; agentId: number; role: "lead" | "agent" };
+  tags?: { id: number; name: string }[];
+  session: {
+    displayName: string;
+    agentId: number;
+    role: "lead" | "agent" | "manager";
+    username?: string;
+  };
 };
 
 type Row = {
@@ -46,6 +54,7 @@ type Row = {
   preview: string;
   session_count?: number;
   unread?: boolean;
+  needs_reply?: boolean;
   console_queue?: string;
 };
 
@@ -72,11 +81,18 @@ type Chat = {
   assigned_user_id: number | false;
   assigned_user_name: string | false;
   tags: string[];
+  ws_tag_exempt?: boolean;
+  tag_required?: boolean;
+  console_tab?: string;
   ws_known_order?: string;
   ws_known_product?: string;
   ws_topic_family?: string;
   ws_feedback_rating?: string | false;
+  ws_manager_feedback_rating?: string | false;
+  ws_manager_feedback_notes?: string;
   session_count?: number;
+  is_closed?: boolean;
+  ws_missed_chat?: boolean;
   link_candidates: {
     ticket_id: number;
     ticket_ref: string;
@@ -86,6 +102,31 @@ type Chat = {
     reasons: string[];
   }[];
   messages: ChatMessage[];
+};
+
+type AgentRow = {
+  user_id: number;
+  name: string;
+  first_name: string;
+  role: string;
+  is_active: boolean;
+  open_chats: number;
+  max_open_chats: number;
+  over_cap?: boolean;
+  label?: string;
+};
+
+type Board = {
+  agents: AgentRow[];
+  config: {
+    max_open_chats: number;
+    business_hours: { start: string; end: string; timezone: string; days: string };
+    csat_totals: { great: number; okay: number; not_good: number };
+  };
+  unassigned: number;
+  csat: { great: number; okay: number; not_good: number };
+  canManage: boolean;
+  myAvailability: AgentRow | null;
 };
 
 type QueueTab = { id: string; label: string };
@@ -115,6 +156,8 @@ export function WhatsAppApp() {
   const [items, setItems] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [queueTabs, setQueueTabs] = useState<QueueTab[]>([...WA_QUEUES]);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [isMgr, setIsMgr] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(
     initialId ? Number(initialId) : null
   );
@@ -126,28 +169,58 @@ export function WhatsAppApp() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [tplPreview, setTplPreview] = useState<number | null>(null);
-  const [availability, setAvailability] = useState<"active" | "away">("active");
+  const [availability, setAvailability] = useState<"active" | "away">("away");
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferTo, setTransferTo] = useState<number | "">("");
+  const [tagPrompt, setTagPrompt] = useState(false);
+  const [pendingTag, setPendingTag] = useState("");
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenMode, setReopenMode] = useState<"message" | "templates" | null>(
+    null
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackNotes, setFeedbackNotes] = useState("");
   const timelineRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     fetch("/api/meta")
       .then((r) => r.json())
-      .then(setMeta)
+      .then((data: Meta) => {
+        setMeta(data);
+        const mgr =
+          data.session?.role === "lead" || data.session?.role === "manager";
+        setIsMgr(mgr);
+        // Agents land on Mine unless URL already set a queue
+        if (
+          !searchParams.get("queue") &&
+          data.session?.role === "agent"
+        ) {
+          setQueue("mine");
+        }
+      })
       .catch(() => {});
-    try {
-      const saved = localStorage.getItem("ws-wa-availability");
-      if (saved === "away" || saved === "active") setAvailability(saved);
-    } catch {
-      /* ignore */
-    }
-  }, []);
+    fetch("/api/whatsapp/availability")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.myAvailability) {
+          setAvailability(data.myAvailability.is_active ? "active" : "away");
+        }
+        setBoard(data);
+        setIsMgr(Boolean(data.canManage));
+      })
+      .catch(() => {});
+  }, [searchParams]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable)
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          (e.target as HTMLElement)?.isContentEditable
+        )
           return;
         e.preventDefault();
         searchRef.current?.focus();
@@ -168,6 +241,8 @@ export function WhatsAppApp() {
     if (Array.isArray(data.queues) && data.queues.length) {
       setQueueTabs(data.queues);
     }
+    if (data.board) setBoard(data.board);
+    if (typeof data.isManager === "boolean") setIsMgr(data.isManager);
     setLoading(false);
   }, [queue, account, q]);
 
@@ -178,11 +253,12 @@ export function WhatsAppApp() {
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) return;
+    if (queue === "agents") return;
     if (!selectedId && items.length) setSelectedId(items[0].id);
-  }, [items, selectedId]);
+  }, [items, selectedId, queue]);
 
   const loadDetail = useCallback(async () => {
-    if (!selectedId) {
+    if (!selectedId || queue === "agents") {
       setChat(null);
       return;
     }
@@ -192,8 +268,12 @@ export function WhatsAppApp() {
       setChat(data.chat);
       setNotice("");
       setTplPreview(null);
+      setTagPrompt(false);
+      setReopenOpen(false);
+      setReopenMode(null);
+      setFeedbackNotes(data.chat?.ws_manager_feedback_notes || "");
     }
-  }, [selectedId]);
+  }, [selectedId, queue]);
 
   useEffect(() => {
     loadDetail();
@@ -206,6 +286,11 @@ export function WhatsAppApp() {
   }, [chat?.id, chat?.messages?.length]);
 
   const windowClosed = chat?.window_status === "expired";
+  const chatClosed =
+    chat?.is_closed ||
+    chat?.chat_status === "closed" ||
+    chat?.console_tab === "closed" ||
+    chat?.ws_missed_chat;
 
   const openLink = useMemo(() => {
     const links = chat?.link_candidates || [];
@@ -222,9 +307,32 @@ export function WhatsAppApp() {
     );
   }, [meta]);
 
+  const tagOptions = useMemo(() => {
+    const fromMeta = (meta?.tags || []).map((t) => t.name).filter(Boolean);
+    const fallback = [
+      "Order Status",
+      "Installation",
+      "Refund",
+      "Spare Parts",
+      "General Enquiry",
+    ];
+    return [...new Set([...fromMeta, ...fallback])].slice(0, 24);
+  }, [meta]);
+
   const timelineItems = useMemo(() => {
-    if (!chat?.messages?.length) return [] as { kind: "divider" | "msg"; key: string; msg?: ChatMessage; label?: string }[];
-    const out: { kind: "divider" | "msg"; key: string; msg?: ChatMessage; label?: string }[] = [];
+    if (!chat?.messages?.length)
+      return [] as {
+        kind: "divider" | "msg";
+        key: string;
+        msg?: ChatMessage;
+        label?: string;
+      }[];
+    const out: {
+      kind: "divider" | "msg";
+      key: string;
+      msg?: ChatMessage;
+      label?: string;
+    }[] = [];
     let prevSession: number | undefined;
     for (const m of chat.messages) {
       const sid = m.session_id;
@@ -247,7 +355,7 @@ export function WhatsAppApp() {
   }
 
   async function action(body: Record<string, unknown>) {
-    if (!chat) return;
+    if (!chat) return null;
     setSending(true);
     const res = await fetch(`/api/whatsapp/${chat.id}`, {
       method: "PATCH",
@@ -257,12 +365,61 @@ export function WhatsAppApp() {
     const data = await res.json();
     setSending(false);
     setNotice(data.notice || data.error || "");
+    if (data.blocked) {
+      setTagPrompt(true);
+      return data;
+    }
     if (res.ok) {
       setDraft("");
       setTplPreview(null);
+      setTransferOpen(false);
+      setTagPrompt(false);
+      setReopenOpen(false);
+      setReopenMode(null);
       await refresh();
     }
+    return data;
   }
+
+  async function toggleAvailability() {
+    const next = availability === "active" ? false : true;
+    const res = await fetch("/api/whatsapp/availability", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: meta?.session.agentId,
+        is_active: next,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setAvailability(next ? "active" : "away");
+      setNotice(data.notice || "");
+      if (data.board) setBoard(data.board);
+      await loadList();
+    } else {
+      setNotice(data.error || "Could not update availability");
+    }
+  }
+
+  async function toggleAgentActive(userId: number, isActive: boolean) {
+    const res = await fetch("/api/whatsapp/availability", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: userId, is_active: isActive }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      if (data.board) setBoard(data.board);
+      if (userId === meta?.session.agentId) {
+        setAvailability(isActive ? "active" : "away");
+      }
+      setNotice(data.notice || "");
+      await loadList();
+    }
+  }
+
+  const showAgentsPanel = queue === "agents";
 
   return (
     <div className="flex h-full min-h-0 bg-[#F7F9FC]" data-testid="whatsapp-app">
@@ -270,7 +427,7 @@ export function WhatsAppApp() {
       <div
         className={cn(
           "flex w-full shrink-0 flex-col border-r border-slate-200/80 bg-white md:w-[360px]",
-          selectedId ? "hidden md:flex" : "flex"
+          selectedId && !showAgentsPanel ? "hidden md:flex" : "flex"
         )}
       >
         <div className="shrink-0 space-y-3 border-b border-slate-100 px-4 py-3">
@@ -289,33 +446,38 @@ export function WhatsAppApp() {
                 Email Tickets
               </button>
             </div>
-            <button
-              type="button"
-              data-testid="wa-availability"
-              onClick={() => {
-                const next = availability === "active" ? "away" : "active";
-                setAvailability(next);
-                try {
-                  localStorage.setItem("ws-wa-availability", next);
-                } catch {
-                  /* ignore */
-                }
-              }}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium",
-                availability === "active"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-amber-200 bg-amber-50 text-amber-800"
-              )}
-            >
-              <span
+            <div className="flex items-center gap-1.5">
+              {isMgr ? (
+                <button
+                  type="button"
+                  data-testid="wa-settings"
+                  onClick={() => setSettingsOpen(true)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
+                  title="Settings"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="wa-availability"
+                onClick={toggleAvailability}
                 className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  availability === "active" ? "bg-emerald-500" : "bg-amber-500"
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium",
+                  availability === "active"
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-slate-200 bg-slate-50 text-slate-600"
                 )}
-              />
-              {availability === "active" ? "Active" : "Away"}
-            </button>
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    availability === "active" ? "bg-emerald-500" : "bg-slate-400"
+                  )}
+                />
+                {availability === "active" ? "Active" : "Away"}
+              </button>
+            </div>
           </div>
 
           <div className="relative">
@@ -359,13 +521,19 @@ export function WhatsAppApp() {
             ))}
           </div>
 
-          <div className="flex gap-1 overflow-x-auto pb-0.5" data-testid="wa-tabs">
+          <div
+            className="flex gap-1 overflow-x-auto pb-0.5"
+            data-testid="wa-tabs"
+          >
             {queueTabs.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 data-testid={`wa-tab-${t.id}`}
-                onClick={() => setQueue(t.id)}
+                onClick={() => {
+                  setQueue(t.id);
+                  if (t.id === "agents") setSelectedId(null);
+                }}
                 className={cn(
                   "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
                   queue === t.id
@@ -374,14 +542,26 @@ export function WhatsAppApp() {
                 )}
               >
                 {t.label}
-                <span className="ml-1.5 opacity-70">{counts[t.id] ?? 0}</span>
+                {t.id !== "agents" ? (
+                  <span className="ml-1.5 opacity-70">
+                    {counts[t.id] ?? 0}
+                  </span>
+                ) : (
+                  <Users className="ml-1.5 inline h-3 w-3 opacity-80" />
+                )}
               </button>
             ))}
           </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto" data-testid="wa-list">
-          {loading ? (
+          {showAgentsPanel ? (
+            <div className="p-4 md:hidden">
+              <p className="text-[13px] text-slate-500">
+                Open the Agents panel on the right, or rotate to landscape.
+              </p>
+            </div>
+          ) : loading ? (
             <p className="p-6 text-sm text-slate-400">Loading…</p>
           ) : items.length === 0 ? (
             <p className="p-6 text-sm text-slate-400">No chats</p>
@@ -409,7 +589,7 @@ export function WhatsAppApp() {
                     )}
                   >
                     {(item.display_name || "?").slice(0, 1).toUpperCase()}
-                    {item.unread ? (
+                    {item.unread || item.needs_reply ? (
                       <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#E83848] ring-2 ring-white" />
                     ) : null}
                   </div>
@@ -439,11 +619,6 @@ export function WhatsAppApp() {
                       >
                         {item.account_label}
                       </span>
-                      {(item.session_count ?? 0) > 1 ? (
-                        <span className="text-slate-400">
-                          · {item.session_count} sessions
-                        </span>
-                      ) : null}
                       {item.window_status === "expired" ? (
                         <span className="text-amber-700/80">· Window closed</span>
                       ) : null}
@@ -456,15 +631,23 @@ export function WhatsAppApp() {
         </div>
       </div>
 
-      {/* Thread column: header full width; body = chat + optional details */}
+      {/* Main column */}
       <div
         className={cn(
           "min-w-0 flex-1 flex-col",
-          selectedId ? "flex" : "hidden md:flex"
+          showAgentsPanel || selectedId ? "flex" : "hidden md:flex"
         )}
         data-testid="wa-thread"
       >
-        {!chat ? (
+        {showAgentsPanel ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-6">
+            <AgentsBoard
+              board={board}
+              onToggle={toggleAgentActive}
+              canManage={isMgr}
+            />
+          </div>
+        ) : !chat ? (
           <div className="flex flex-1 items-center justify-center bg-[#F7F9FC] text-sm text-slate-400">
             Select a chat
           </div>
@@ -491,15 +674,21 @@ export function WhatsAppApp() {
                   </span>
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
                     {chatStatusLabel(
-                      chat.chat_status === "bot_handling"
-                        ? "bot"
-                        : chat.chat_status === "missed"
-                          ? "missed"
-                          : chat.chat_status === "closed"
+                      chat.ws_missed_chat
+                        ? "missed"
+                        : chat.chat_status === "bot_handling" ||
+                            chat.console_tab === "bot"
+                          ? "bot"
+                          : chatClosed
                             ? "closed"
                             : "open"
                     )}
                   </span>
+                  {windowClosed ? (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">
+                      Window closed
+                    </span>
+                  ) : null}
                 </div>
                 {openLink ? (
                   <button
@@ -524,31 +713,40 @@ export function WhatsAppApp() {
                 )}
               </div>
 
-              <select
-                value={chat.assigned_user_id || ""}
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  const agent = meta?.agents.find((a) => a.id === id);
-                  if (!id) return;
-                  action({
-                    assigned_user_id: id,
-                    assigned_user_name: agent?.name || agent?.first_name,
-                    chat_status:
-                      chat.chat_status === "missed"
-                        ? "needs_reply"
-                        : chat.chat_status,
-                  });
+              {chat.console_tab === "bot" ||
+              chat.chat_status === "bot_handling" ? (
+                <button
+                  type="button"
+                  data-testid="wa-takeover"
+                  onClick={() => action({ action: "take_over" })}
+                  className="h-8 shrink-0 rounded-xl bg-[#004E91] px-3 text-[12px] font-semibold text-white"
+                >
+                  Take over
+                </button>
+              ) : null}
+
+              {chat.ws_missed_chat ? (
+                <button
+                  type="button"
+                  data-testid="wa-apology"
+                  onClick={() => action({ action: "apology" })}
+                  className="h-8 shrink-0 rounded-xl border border-amber-200 bg-amber-50 px-3 text-[12px] font-medium text-amber-900"
+                >
+                  Apology & reopen
+                </button>
+              ) : null}
+
+              <button
+                type="button"
+                data-testid="wa-transfer-open"
+                onClick={() => {
+                  setTransferTo("");
+                  setTransferOpen(true);
                 }}
-                data-testid="wa-assign"
-                className="h-8 max-w-[7.5rem] shrink-0 rounded-full border border-slate-200 bg-white px-2 text-[12px]"
+                className="h-8 shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 text-[12px] text-slate-600"
               >
-                <option value="">Assign</option>
-                {meta?.agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.first_name}
-                  </option>
-                ))}
-              </select>
+                Transfer
+              </button>
 
               <button
                 type="button"
@@ -565,51 +763,137 @@ export function WhatsAppApp() {
                 <span className="hidden sm:inline">Details</span>
               </button>
 
-              <div className="relative shrink-0">
-                <details className="group">
-                  <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-xl border border-slate-200 text-slate-500">
-                    ⋯
-                  </summary>
-                  <div className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-                    <button
-                      type="button"
-                      className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                      onClick={() => action({ action: "assign_me" })}
+              {chatClosed ? (
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    data-testid="wa-reopen"
+                    onClick={() => setReopenOpen((v) => !v)}
+                    className="h-8 rounded-xl border border-slate-200 bg-white px-3 text-[12px] font-medium text-slate-700"
+                  >
+                    Reopen ▾
+                  </button>
+                  {reopenOpen ? (
+                    <div
+                      className="absolute right-0 z-30 mt-1 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                      data-testid="wa-reopen-menu"
                     >
-                      Assign to me
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                      onClick={() => action({ action: "close" })}
-                    >
-                      Close chat
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                      onClick={() => action({ action: "reopen" })}
-                    >
-                      Reopen
-                    </button>
-                    {openLink ? (
                       <button
                         type="button"
                         className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                        onClick={() =>
-                          action({
-                            action: "append_to_ticket",
-                            ticket_id: openLink.ticket_id,
-                          })
-                        }
+                        data-testid="wa-reopen-message"
+                        onClick={() => {
+                          setReopenMode("message");
+                          setReopenOpen(false);
+                          setComposerMode("reply");
+                        }}
                       >
-                        Link to ticket
+                        Message
                       </button>
-                    ) : null}
-                  </div>
-                </details>
-              </div>
+                      <button
+                        type="button"
+                        className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                        data-testid="wa-reopen-templates"
+                        onClick={() => {
+                          setReopenMode("templates");
+                          setReopenOpen(false);
+                        }}
+                      >
+                        Templates
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="wa-close"
+                  onClick={() => action({ action: "close" })}
+                  className="h-8 shrink-0 rounded-xl border border-slate-200 px-3 text-[12px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              )}
             </header>
+
+            {/* Inline tags */}
+            <div
+              className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-white px-4 py-2"
+              data-testid="wa-tags-bar"
+            >
+              {(chat.tags || []).map((t) => (
+                <span
+                  key={t}
+                  className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
+                >
+                  {t}
+                </span>
+              ))}
+              <select
+                value=""
+                data-testid="wa-add-tag"
+                onChange={(e) => {
+                  const tag = e.target.value;
+                  if (!tag) return;
+                  action({
+                    tags: [...new Set([...(chat.tags || []), tag])],
+                  });
+                }}
+                className="h-7 rounded-full border border-dashed border-slate-300 bg-white px-2 text-[11px] text-slate-500"
+              >
+                <option value="">+ Tag</option>
+                {tagOptions.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              {chat.ws_tag_exempt ? (
+                <span className="text-[11px] text-slate-400">Tag exempt</span>
+              ) : null}
+            </div>
+
+            {tagPrompt ? (
+              <div
+                className="flex flex-wrap items-center gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2"
+                data-testid="wa-tag-prompt"
+              >
+                <p className="text-[12px] text-amber-900">
+                  Select at least 1 tag to close this chat.
+                </p>
+                <select
+                  value={pendingTag}
+                  onChange={(e) => setPendingTag(e.target.value)}
+                  data-testid="wa-tag-prompt-select"
+                  className="h-8 rounded-lg border border-amber-200 bg-white px-2 text-[12px]"
+                >
+                  <option value="">Choose tag…</option>
+                  {tagOptions.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  data-testid="wa-tag-prompt-close"
+                  disabled={!pendingTag || sending}
+                  onClick={() =>
+                    action({ action: "close", tags: [pendingTag] })
+                  }
+                  className="rounded-lg bg-[#004E91] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
+                >
+                  Close with tag
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTagPrompt(false)}
+                  className="text-[12px] text-slate-500"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : null}
 
             <div className="flex min-h-0 flex-1">
               <div
@@ -694,21 +978,25 @@ export function WhatsAppApp() {
                 ) : null}
 
                 <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3">
-                  {windowClosed && composerMode === "reply" ? (
+                  {reopenMode === "templates" ||
+                  (windowClosed && composerMode === "reply" && !reopenMode) ? (
                     <div data-testid="wa-template-composer">
                       <p className="mb-2 text-[12px] text-amber-800">
-                        24-hour window closed — choose a template to message the
-                        customer.
+                        {chatClosed
+                          ? "Reopen with an approved template."
+                          : "24-hour window closed — choose a template to message the customer."}
                       </p>
-                      <div className="mb-2 flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setComposerMode("note")}
-                          className="rounded-lg px-2.5 py-1 text-[12px] text-slate-500 hover:bg-slate-50"
-                        >
-                          Switch to note
-                        </button>
-                      </div>
+                      {!chatClosed ? (
+                        <div className="mb-2 flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setComposerMode("note")}
+                            className="rounded-lg px-2.5 py-1 text-[12px] text-slate-500 hover:bg-slate-50"
+                          >
+                            Switch to note
+                          </button>
+                        </div>
+                      ) : null}
                       <div className="max-h-48 space-y-1 overflow-y-auto rounded-2xl border border-slate-200 p-2">
                         {templates.map((t) => {
                           const preview = t.body.replace(
@@ -748,14 +1036,22 @@ export function WhatsAppApp() {
                                     data-testid="send-template"
                                     disabled={sending}
                                     onClick={() =>
-                                      action({
-                                        action: "send_template",
-                                        template_id: t.id,
-                                      })
+                                      chatClosed
+                                        ? action({
+                                            action: "reopen",
+                                            mode: "template",
+                                            template_id: t.id,
+                                          })
+                                        : action({
+                                            action: "send_template",
+                                            template_id: t.id,
+                                          })
                                     }
                                     className="rounded-xl bg-[#004E91] px-3 py-1.5 text-[12px] font-semibold text-white"
                                   >
-                                    Send template
+                                    {chatClosed
+                                      ? "Reopen with template"
+                                      : "Send template"}
                                   </button>
                                 </div>
                               ) : null}
@@ -796,6 +1092,7 @@ export function WhatsAppApp() {
                           type="button"
                           className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-white"
                           title="Canned"
+                          data-testid="wa-canned"
                           onClick={() => {
                             const c = meta?.canned_responses?.[0];
                             if (c) setDraft(c.substitution);
@@ -812,7 +1109,9 @@ export function WhatsAppApp() {
                         placeholder={
                           composerMode === "note"
                             ? "Internal note…"
-                            : "WhatsApp message…"
+                            : reopenMode === "message"
+                              ? "Message to reopen…"
+                              : "WhatsApp message…"
                         }
                         className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
                       />
@@ -821,16 +1120,23 @@ export function WhatsAppApp() {
                           type="button"
                           disabled={sending || !draft.trim()}
                           onClick={() =>
-                            action({
-                              body: draft,
-                              internal: composerMode === "note",
-                            })
+                            reopenMode === "message" ||
+                            (chatClosed && composerMode === "reply")
+                              ? action({
+                                  action: "reopen",
+                                  mode: "message",
+                                  body: draft,
+                                })
+                              : action({
+                                  body: draft,
+                                  internal: composerMode === "note",
+                                })
                           }
                           data-testid="wa-send"
                           className="inline-flex items-center gap-1.5 rounded-xl bg-[#004E91] px-3.5 py-1.5 text-[13px] font-semibold text-white disabled:opacity-40"
                         >
                           <Send className="h-3.5 w-3.5" />
-                          Send
+                          {reopenMode === "message" ? "Reopen & send" : "Send"}
                         </button>
                       </div>
                     </div>
@@ -865,11 +1171,6 @@ export function WhatsAppApp() {
                       <p className="mt-1 font-medium">{chat.display_name}</p>
                       <p className="text-slate-500">{chat.masked_phone}</p>
                       <p className="text-slate-500">{chat.account_label}</p>
-                      {(chat.session_count ?? 0) > 1 ? (
-                        <p className="mt-1 text-[12px] text-slate-400">
-                          {chat.session_count} merged sessions
-                        </p>
-                      ) : null}
                     </section>
                     <section>
                       <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
@@ -892,11 +1193,6 @@ export function WhatsAppApp() {
                                   #{l.ticket_ref} · {l.stage_name} ·{" "}
                                   {l.clean_subject}
                                 </p>
-                                {(l.reasons || []).length ? (
-                                  <p className="mt-0.5 text-[10px] text-[#004E91]">
-                                    {(l.reasons || []).join(" · ")}
-                                  </p>
-                                ) : null}
                               </button>
                             </li>
                           ))
@@ -910,26 +1206,60 @@ export function WhatsAppApp() {
                       <p className="mt-1 text-[13px] text-slate-600">
                         {chat.ws_known_order || "—"}
                       </p>
-                      {chat.ws_known_product ? (
-                        <p className="text-[12px] text-slate-500">
-                          {chat.ws_known_product}
-                        </p>
-                      ) : null}
                     </section>
                     <section>
                       <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                        Bot CSAT
+                        Customer CSAT
                       </p>
                       <p className="mt-1 text-[13px] text-slate-600">
-                        {chat.ws_feedback_rating ? (
-                          <span className="font-medium text-[#0f1c2e]">
-                            {chat.ws_feedback_rating}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                        {chat.ws_feedback_rating || "—"}
                       </p>
                     </section>
+                    {isMgr ? (
+                      <section data-testid="wa-manager-feedback">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                          Manager feedback
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              ["great", "Great"],
+                              ["okay", "Okay"],
+                              ["not_good", "Not good"],
+                            ] as const
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              data-testid={`wa-feedback-${id}`}
+                              onClick={() =>
+                                action({
+                                  action: "manager_feedback",
+                                  rating: id,
+                                  notes: feedbackNotes,
+                                })
+                              }
+                              className={cn(
+                                "rounded-full border px-2.5 py-1 text-[11px] font-medium",
+                                chat.ws_manager_feedback_rating === id
+                                  ? "border-[#004E91] bg-[#EFF6FF] text-[#004E91]"
+                                  : "border-slate-200 text-slate-600"
+                              )}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <textarea
+                          value={feedbackNotes}
+                          onChange={(e) => setFeedbackNotes(e.target.value)}
+                          placeholder="Notes…"
+                          rows={2}
+                          data-testid="wa-feedback-notes"
+                          className="mt-2 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-[12px] outline-none focus:border-[#004E91]/40"
+                        />
+                      </section>
+                    ) : null}
                   </div>
                 </aside>
               ) : null}
@@ -937,6 +1267,207 @@ export function WhatsAppApp() {
           </>
         )}
       </div>
+
+      {/* Transfer dialog */}
+      {transferOpen && chat ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4"
+          data-testid="wa-transfer-dialog"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <h3 className="text-[15px] font-semibold text-[#0f1c2e]">
+              Transfer chat
+            </h3>
+            <p className="mt-1 text-[13px] text-slate-500">
+              Reassign {chat.display_name}. An internal transfer note is posted.
+            </p>
+            <select
+              value={transferTo}
+              onChange={(e) =>
+                setTransferTo(e.target.value ? Number(e.target.value) : "")
+              }
+              data-testid="wa-transfer-select"
+              className="mt-4 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
+            >
+              <option value="">Select agent…</option>
+              {(board?.agents?.length
+                ? board.agents.map((a) => ({
+                    id: a.user_id,
+                    label: a.label || `${a.first_name} ${a.open_chats}/${a.max_open_chats}`,
+                  }))
+                : (meta?.agents || []).map((a) => ({
+                    id: a.id,
+                    label: a.first_name,
+                  }))
+              ).map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTransferOpen(false)}
+                className="rounded-xl px-3 py-2 text-[13px] text-slate-500"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="wa-transfer-confirm"
+                disabled={!transferTo || sending}
+                onClick={() =>
+                  action({ action: "transfer", to_user_id: transferTo })
+                }
+                className="rounded-xl bg-[#004E91] px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-40"
+              >
+                Transfer
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Settings (read-only demo) */}
+      {settingsOpen && board ? (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4"
+          data-testid="wa-settings-dialog"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[15px] font-semibold text-[#0f1c2e]">
+                Console settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="rounded-lg p-1 text-slate-400"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-1 text-[12px] text-slate-400">Read-only in demo</p>
+            <dl className="mt-4 space-y-3 text-[13px]">
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Open chats cap</dt>
+                <dd className="font-medium text-[#0f1c2e]">
+                  {board.config.max_open_chats}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Business hours</dt>
+                <dd className="font-medium text-[#0f1c2e]">
+                  {board.config.business_hours.start}–
+                  {board.config.business_hours.end} IST
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Days</dt>
+                <dd className="font-medium text-[#0f1c2e]">
+                  {board.config.business_hours.days}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AgentsBoard({
+  board,
+  onToggle,
+  canManage,
+}: {
+  board: Board | null;
+  onToggle: (userId: number, isActive: boolean) => void;
+  canManage: boolean;
+}) {
+  if (!board) {
+    return <p className="text-sm text-slate-400">Loading agents…</p>;
+  }
+  const csat = board.csat || board.config.csat_totals;
+  return (
+    <div className="mx-auto max-w-2xl space-y-6" data-testid="wa-agents-board">
+      <div>
+        <h2 className="text-lg font-semibold text-[#0f1c2e]">Agents</h2>
+        <p className="mt-1 text-[13px] text-slate-500">
+          Open load vs cap {board.config.max_open_chats}. Unassigned queue:{" "}
+          {board.unassigned}.
+        </p>
+      </div>
+
+      <div
+        className="grid grid-cols-3 gap-3 rounded-2xl border border-slate-200 bg-white p-4"
+        data-testid="wa-csat"
+      >
+        <div>
+          <p className="text-[11px] uppercase tracking-wide text-slate-400">
+            Great
+          </p>
+          <p className="mt-1 text-xl font-semibold text-emerald-700">
+            {csat.great}
+          </p>
+        </div>
+        <div>
+          <p className="text-[11px] uppercase tracking-wide text-slate-400">
+            Okay
+          </p>
+          <p className="mt-1 text-xl font-semibold text-slate-700">{csat.okay}</p>
+        </div>
+        <div>
+          <p className="text-[11px] uppercase tracking-wide text-slate-400">
+            Not good
+          </p>
+          <p className="mt-1 text-xl font-semibold text-rose-700">
+            {csat.not_good}
+          </p>
+        </div>
+      </div>
+
+      <ul className="space-y-2">
+        {board.agents.map((a) => {
+          const over = a.open_chats > a.max_open_chats;
+          return (
+            <li
+              key={a.user_id}
+              data-testid={`wa-agent-${a.user_id}`}
+              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p
+                  className={cn(
+                    "text-[14px] font-semibold",
+                    over ? "text-rose-700" : "text-[#0f1c2e]"
+                  )}
+                  data-testid={`wa-agent-load-${a.user_id}`}
+                >
+                  {a.first_name} {a.open_chats}/{a.max_open_chats}
+                </p>
+                <p className="text-[12px] text-slate-500">{a.name}</p>
+              </div>
+              <button
+                type="button"
+                data-testid={`wa-agent-toggle-${a.user_id}`}
+                disabled={!canManage}
+                onClick={() => onToggle(a.user_id, !a.is_active)}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-[11px] font-medium",
+                  a.is_active
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-slate-200 bg-slate-50 text-slate-600",
+                  !canManage && "opacity-60"
+                )}
+              >
+                {a.is_active ? "Active" : "Away"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
