@@ -18,11 +18,15 @@ function collectRefs(text: string): Set<string> {
 }
 
 function ticketPhone(t: Ticket): string {
-  return normPhone(t.masked_phone) || normPhone(t.description);
+  // Never fall back to description digits — masked demo phones are short and
+  // description bodies contain order IDs that collide across customers.
+  const p = normPhone(t.masked_phone);
+  return p.length >= 10 ? p : "";
 }
 
 function chatPhone(c: WhatsAppChat): string {
-  return normPhone(c.masked_phone);
+  const p = normPhone(c.masked_phone);
+  return p.length >= 10 ? p : "";
 }
 
 function reasonLabel(r: string): string {
@@ -124,7 +128,9 @@ export function computeChatTicketLinks(
     }
   }
 
-  const list = [...byId.values()];
+  const allowed = new Set(tickets.map((t) => t.id));
+  // Drop seeded candidates that aren't in the tickets we were asked about
+  const list = [...byId.values()].filter((c) => allowed.has(c.ticket_id));
   const tier = (c: LinkCandidate) => {
     const r = c.reasons || [];
     if (r.some((x) => ["ticket_id", "channel_id", "direct"].includes(x))) return 1;
@@ -166,14 +172,12 @@ export function chatsForTicket(
       ticket.customer_key === c.customer_key
     )
       return true;
-    // High-confidence only — avoid masked-phone collisions flooding the list
+    // Direct link to THIS ticket only (ignore seeded candidates for other tickets)
     const links = computeChatTicketLinks(c, [ticket]);
     return links.some(
       (l) =>
-        l.confidence === "high" &&
-        (l.reasons || []).some((r) =>
-          /Direct link|Same phone|channel|ticket|customer/i.test(r)
-        )
+        l.ticket_id === ticket.id &&
+        (l.reasons || []).some((r) => /Direct link/i.test(r))
     );
   });
 }
