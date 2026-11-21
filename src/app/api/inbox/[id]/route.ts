@@ -60,57 +60,27 @@ export async function GET(
     canAccessTicket(t, session)
   );
 
-  const ticketTimeline = ticket.messages.map((m) => ({
-    id: `t-${ticket.id}-${m.id}`,
-    date: m.date,
-    author: m.author,
-    role: m.author_role,
-    body: m.body,
-    channel: m.internal
-      ? ("note" as const)
-      : m.is_system_notice
-        ? ("system" as const)
-        : ticket.channel === "whatsapp"
-          ? ("whatsapp" as const)
+  // Conversation tab is email-only — never merge WhatsApp bubbles into the thread.
+  const timeline = ticket.messages
+    .map((m) => ({
+      id: `t-${ticket.id}-${m.id}`,
+      date: m.date,
+      author: m.author,
+      role: m.author_role,
+      body: m.body,
+      channel: m.internal
+        ? ("note" as const)
+        : m.is_system_notice
+          ? ("system" as const)
           : ("email" as const),
-    internal: m.internal,
-    is_system: Boolean(m.is_system_notice),
-    delivery: undefined as string | undefined,
-  }));
-
-  // WA-linked tickets often store the thread on the chat; merge so every
-  // ticket still shows full history (read-only included).
-  const chatTimeline = rawChats.flatMap((c) =>
-    (c.messages || []).map((m) => {
-      const from = String(m.from || m.sender_role || "");
-      const isCustomer = /customer|partner/i.test(from);
-      const isBot = /bot/i.test(from);
-      const author =
-        m.author ||
-        (isCustomer
-          ? ticket.partner_name || c.display_name || "Customer"
-          : isBot
-            ? "Bot"
-            : from || "Agent");
-      return {
-        id: `wa-${c.id}-${m.id}`,
-        date: m.date,
-        author,
-        role: (isCustomer ? "customer" : "agent") as "customer" | "agent",
-        body: m.body,
-        channel: m.internal ? ("note" as const) : ("whatsapp" as const),
-        internal: Boolean(m.internal),
-        is_system: false,
-        delivery: m.wa_delivery_state
-          ? String(m.wa_delivery_state)
-          : undefined,
-      };
-    })
-  );
-
-  const timeline = [...ticketTimeline, ...chatTimeline].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  );
+      internal: m.internal,
+      is_system: Boolean(m.is_system_notice),
+      email: ticket.masked_email || undefined,
+      subject: ticket.clean_subject || ticket.name || undefined,
+    }))
+    .sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+    );
 
   const history = buildTicketHistory(ticket, rawChats, {
     odooEvents: getOdooTrackingEvents(ticket.id),
@@ -173,31 +143,39 @@ export async function GET(
           related: true,
         })),
       ],
-      chats: groupedChats.map((c) => ({
-        id: c.primary_chat_id,
-        conversation_id: c.id,
-        session_ids: c.session_ids,
-        session_count: c.session_count,
-        display_name: c.display_name,
-        masked_phone: c.masked_phone,
-        account_label: c.account_label,
-        chat_status: c.chat_status,
-        window_status: c.window_status,
-        assigned_user_id:
-          c.sessions[0]?.assigned_user_id ?? (false as number | false),
-        assigned_user_name: c.assignee || false,
-        tags: c.sessions[0]?.tags || [],
-        ws_known_order: c.sessions.find((s) => s.ws_known_order)?.ws_known_order,
-        ws_known_product: c.sessions.find((s) => s.ws_known_product)
-          ?.ws_known_product,
-        last_message_at: c.last_message_at,
-        preview: c.preview,
-        label: linkedChatLabel(c),
-        link_candidates: computeChatTicketLinks(
-          c.sessions.find((s) => s.id === c.primary_chat_id) || c.sessions[0],
-          listTickets()
-        ),
-      })),
+      chats: groupedChats.map((c) => {
+        const msgCount = c.sessions.reduce(
+          (n, s) => n + (s.messages?.length || 0),
+          0
+        );
+        return {
+          id: c.primary_chat_id,
+          conversation_id: c.id,
+          session_ids: c.session_ids,
+          session_count: c.session_count,
+          message_count: msgCount,
+          display_name: c.display_name,
+          masked_phone: c.masked_phone,
+          account_label: c.account_label,
+          chat_status: c.chat_status,
+          window_status: c.window_status,
+          assigned_user_id:
+            c.sessions[0]?.assigned_user_id ?? (false as number | false),
+          assigned_user_name: c.assignee || false,
+          tags: c.sessions[0]?.tags || [],
+          ws_known_order: c.sessions.find((s) => s.ws_known_order)
+            ?.ws_known_order,
+          ws_known_product: c.sessions.find((s) => s.ws_known_product)
+            ?.ws_known_product,
+          last_message_at: c.last_message_at,
+          preview: c.preview,
+          label: linkedChatLabel(c),
+          link_candidates: computeChatTicketLinks(
+            c.sessions.find((s) => s.id === c.primary_chat_id) || c.sessions[0],
+            listTickets()
+          ),
+        };
+      }),
       timeline,
       primaryTicket: ticket,
       primaryChat: groupedChats[0]

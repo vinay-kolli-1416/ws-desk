@@ -108,6 +108,52 @@ export function slaInfo(deadline?: string, failed?: boolean) {
   };
 }
 
+/**
+ * Split an email body into visible content vs quoted reply / signature.
+ * Looks for classic "On … wrote:", forwarded headers, and `>` quote blocks.
+ */
+export function splitEmailBody(body: string): { main: string; quoted: string } {
+  const text = String(body || "").replace(/\r\n/g, "\n");
+  if (!text.trim()) return { main: "", quoted: "" };
+
+  const patterns = [
+    /\nOn .{10,120} wrote:\s*\n/i,
+    /\n-{2,}\s*Forwarded message\s*-{2,}/i,
+    /\nFrom:\s+.+\nSent:\s+/i,
+    /\n_{5,}\n/,
+    /\nBest Regards,\nTeam WaterScience\./i,
+  ];
+
+  let cut = -1;
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (m && m.index != null) {
+      // Keep "Best Regards" in main for agent emails — only cut after first reply marker
+      if (/Best Regards/i.test(m[0]) && !/wrote:|Forwarded|From:/i.test(text.slice(0, m.index))) {
+        continue;
+      }
+      if (cut < 0 || m.index < cut) cut = m.index;
+    }
+  }
+
+  // Leading quote-block: keep first non-quoted paragraph as main
+  if (cut < 0) {
+    const lines = text.split("\n");
+    const firstQuote = lines.findIndex((l) => /^>/.test(l.trim()));
+    if (firstQuote > 2) {
+      cut = lines.slice(0, firstQuote).join("\n").length;
+    }
+  }
+
+  if (cut > 40 && cut < text.length - 20) {
+    return {
+      main: text.slice(0, cut).trim(),
+      quoted: text.slice(cut).trim(),
+    };
+  }
+  return { main: text.trim(), quoted: "" };
+}
+
 export function formatDurationMins(mins: number): string {
   const total = Math.max(0, Math.round(mins));
   if (total < 60) return `${total}m`;

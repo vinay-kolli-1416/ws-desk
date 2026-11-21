@@ -219,7 +219,12 @@ if (readonlyTarget) {
     .getByTestId("status-select")
     .isVisible()
     .catch(() => false);
-  const timelineMsgs = await page.locator('[data-testid="timeline-message"]').count();
+  const waCard = await page
+    .getByTestId("linked-wa-card")
+    .isVisible()
+    .catch(() => false);
+  const emailCards = await page.locator('[data-testid="timeline-message"]').count();
+  const bubbleGreen = await page.locator(".bg-\\[\\#DCF8C6\\]").count();
   const detail = await api(
     page,
     "GET",
@@ -227,7 +232,8 @@ if (readonlyTarget) {
   );
   const apiTimeline = (detail.data.conversation?.timeline || []).filter(
     (m) => !m.is_system
-  ).length;
+  );
+  const waInTimeline = apiTimeline.some((m) => m.channel === "whatsapp");
 
   report.checks.push({
     id: "john-readonly-hides-edit-affordances",
@@ -237,9 +243,11 @@ if (readonlyTarget) {
   });
   report.checks.push({
     id: "john-readonly-shows-history",
-    ok: timelineMsgs > 0 && apiTimeline > 0,
-    timelineMsgs,
-    apiTimeline,
+    ok: (waCard || emailCards > 0) && !waInTimeline && bubbleGreen === 0,
+    waCard,
+    emailCards,
+    waInTimeline,
+    bubbleGreen,
     ticket: readonlyTarget.primary_ticket_id,
   });
   await shot(page, "tickets-readonly-john.png");
@@ -381,11 +389,96 @@ if (johnOpenMine) {
     sampleKinds: [...new Set(kinds)].slice(0, 8),
   });
   await shot(page, "tickets-history-chatter-john.png");
+
+  // —— Email-style conversation (pure email ticket with note) ——
+  const emailId = 25558; // Felix — replies + notes, no WA link
+  await page.goto(`${BASE}/inbox?ticket=${emailId}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForSelector('[data-testid="email-thread"]', { timeout: 10000 });
+  const emailKinds = await page.locator("[data-email-kind]").evaluateAll((els) =>
+    els.map((e) => e.getAttribute("data-email-kind"))
+  );
+  const noBubbles = (await page.locator(".bg-\\[\\#DCF8C6\\]").count()) === 0;
+  report.checks.push({
+    id: "email-thread-style",
+    ok:
+      noBubbles &&
+      emailKinds.includes("in") &&
+      emailKinds.includes("out") &&
+      emailKinds.includes("note"),
+    emailKinds: [...new Set(emailKinds)],
+    noBubbles,
+  });
+  await shot(page, "tickets-email-thread-felix.png");
+
+  // Composer fields
+  if (await page.getByTestId("composer-input").isVisible().catch(() => false)) {
+    await page.getByTestId("composer-reply").click().catch(() => {});
+    await page.getByTestId("composer-input").click();
+    const hasTo = await page.getByTestId("composer-to").isVisible();
+    const hasSubject = await page.getByTestId("composer-subject").isVisible();
+    report.checks.push({
+      id: "email-composer-fields",
+      ok: hasTo && hasSubject,
+      hasTo,
+      hasSubject,
+    });
+    await shot(page, "tickets-email-composer.png");
+  } else {
+    // Open an editable ticket for composer shot
+    await page.goto(
+      `${BASE}/inbox?ticket=${johnOpenMine.primary_ticket_id}`,
+      { waitUntil: "networkidle" }
+    );
+    await page.waitForSelector('[data-testid="composer-input"]', {
+      timeout: 10000,
+    });
+    const hasTo = await page.getByTestId("composer-to").isVisible();
+    report.checks.push({
+      id: "email-composer-fields",
+      ok: hasTo,
+      hasTo,
+    });
+    await shot(page, "tickets-email-composer.png");
+  }
+
+  // Vidhi WA-linked: single WA card, no chat bubbles in Conversation
+  const vidhiId = 23626;
+  await page.goto(`${BASE}/inbox?ticket=${vidhiId}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForSelector('[data-testid="email-thread"]', { timeout: 10000 });
+  const vidhiWa = await page.getByTestId("linked-wa-card").count();
+  const vidhiBubbles = await page.locator(".bg-\\[\\#DCF8C6\\]").count();
+  const vidhiEmails = await page.locator("[data-email-kind]").count();
+  const vidhiDetail = await api(page, "GET", `/api/inbox/t-${vidhiId}`);
+  const vidhiHistWa = (vidhiDetail.data.conversation?.history || []).filter(
+    (h) => h.kind === "whatsapp"
+  );
+  report.checks.push({
+    id: "vidhi-wa-card-not-bubbles",
+    ok: vidhiWa === 1 && vidhiBubbles === 0 && vidhiEmails > 0,
+    vidhiWa,
+    vidhiBubbles,
+    vidhiEmails,
+  });
+  report.checks.push({
+    id: "history-wa-collapsed-session",
+    ok: vidhiHistWa.length <= 2 && vidhiHistWa.length >= 1,
+    waHistoryEntries: vidhiHistWa.length,
+    sample: vidhiHistWa[0]?.summary,
+  });
+  await shot(page, "tickets-vidhi-wa-card.png");
 } else {
   report.checks.push({ id: "john-canned-colon-menu", ok: false });
   report.checks.push({ id: "john-history-chatter", ok: false });
   report.checks.push({ id: "john-history-live-stage-append", ok: false });
   report.checks.push({ id: "john-history-odoo-tracking", ok: false });
+  report.checks.push({ id: "email-thread-style", ok: false });
+  report.checks.push({ id: "email-composer-fields", ok: false });
+  report.checks.push({ id: "vidhi-wa-card-not-bubbles", ok: false });
+  report.checks.push({ id: "history-wa-collapsed-session", ok: false });
 }
 
 // ——— Prasad: Open My is 0; Support many ———

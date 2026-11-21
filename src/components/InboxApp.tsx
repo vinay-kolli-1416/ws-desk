@@ -16,7 +16,13 @@ import {
   Lock,
   ChevronDown,
 } from "lucide-react";
-import { cn, relativeTime, priorityLabel, formatIst, deliveryTicks } from "@/lib/utils";
+import {
+  cn,
+  relativeTime,
+  priorityLabel,
+  formatIst,
+  splitEmailBody,
+} from "@/lib/utils";
 import {
   CannedBrowseButton,
   CannedMenu,
@@ -87,7 +93,9 @@ type TicketDetail = {
 type ChatDetail = {
   id: number;
   conversation_id?: string;
+  session_ids?: number[];
   session_count?: number;
+  message_count?: number;
   display_name: string;
   masked_phone: string;
   account_label: string;
@@ -114,19 +122,22 @@ type HistoryEvent = {
   meta?: { field?: string; old?: string; new?: string };
 };
 
+type TimelineMsg = {
+  id: string;
+  date: string;
+  author: string;
+  role: string;
+  body: string;
+  channel: string;
+  internal: boolean;
+  is_system: boolean;
+  email?: string;
+  subject?: string;
+};
+
 type Conversation = Row & {
   can_edit?: boolean;
-  timeline: {
-    id: string;
-    date: string;
-    author: string;
-    role: string;
-    body: string;
-    channel: string;
-    internal: boolean;
-    is_system: boolean;
-    delivery?: string;
-  }[];
+  timeline: TimelineMsg[];
   history?: HistoryEvent[];
   tickets: TicketDetail[];
   chats: ChatDetail[];
@@ -176,6 +187,12 @@ export function InboxApp() {
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [composerMode, setComposerMode] = useState<"reply" | "note">("reply");
   const [draft, setDraft] = useState("");
+  const [composeTo, setComposeTo] = useState("");
+  const [composeCc, setComposeCc] = useState("");
+  const [composeSubject, setComposeSubject] = useState("");
+  const [attachments, setAttachments] = useState<
+    { name: string; size: number }[]
+  >([]);
   const [sending, setSending] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -260,7 +277,18 @@ export function InboxApp() {
 
   useEffect(() => {
     setThreadView("conversation");
+    setComposerMode("reply");
+    setDraft("");
+    setComposeCc("");
+    setAttachments([]);
   }, [selectedId]);
+
+  useEffect(() => {
+    if (!ticket) return;
+    const subj = ticket.clean_subject || "";
+    setComposeTo(ticket.masked_email || "");
+    setComposeSubject(subj ? (subj.startsWith("Re:") ? subj : `Re: ${subj}`) : "Re:");
+  }, [ticket?.id, ticket?.masked_email, ticket?.clean_subject]);
 
   useEffect(() => {
     if (timelineRef.current) {
@@ -370,7 +398,7 @@ export function InboxApp() {
   }
 
   async function send() {
-    if (!draft.trim() || !ticket || readOnly) return;
+    if ((!draft.trim() && !attachments.length) || !ticket || readOnly) return;
     setSending(true);
     try {
       const res = await fetch(`/api/tickets/${ticket.id}/messages`, {
@@ -379,11 +407,19 @@ export function InboxApp() {
         body: JSON.stringify({
           body: draft,
           internal: composerMode === "note",
+          channel: "email",
+          to: composeTo,
+          cc: composeCc,
+          subject: composeSubject,
+          attachments,
         }),
       });
       const data = await res.json();
       setNotice(data.notice || data.error || "");
-      if (res.ok) setDraft("");
+      if (res.ok) {
+        setDraft("");
+        setAttachments([]);
+      }
       await refresh();
     } finally {
       setSending(false);
@@ -1001,8 +1037,21 @@ export function InboxApp() {
                       )}
                     </div>
                   ) : (
-                    <div className="mx-auto flex max-w-2xl flex-col gap-3">
-                      {timeline.length === 0 ? (
+                    <div
+                      className="mx-auto flex max-w-2xl flex-col gap-3"
+                      data-testid="email-thread"
+                    >
+                      {(conv.chats || []).map((c) => (
+                        <LinkedWhatsAppCard
+                          key={c.id}
+                          chat={c}
+                          onOpen={() =>
+                            router.push(`/whatsapp?id=${c.id}`)
+                          }
+                        />
+                      ))}
+                      {timeline.filter((m) => !m.is_system).length === 0 &&
+                      !(conv.chats || []).length ? (
                         <p
                           className="py-12 text-center text-[13px] text-slate-400"
                           data-testid="timeline-empty"
@@ -1012,52 +1061,24 @@ export function InboxApp() {
                       ) : null}
                       {timeline.map((m) => {
                         if (m.is_system) {
+                          if (!showSystem) return null;
                           return (
                             <div
                               key={m.id}
                               className="text-center text-[11px] text-slate-400"
                             >
-                              {m.body.slice(0, 100)}
+                              {m.body.slice(0, 120)}
                             </div>
                           );
                         }
-                        const mine = m.role !== "customer";
                         return (
-                          <div
+                          <EmailMessageCard
                             key={m.id}
-                            data-testid="timeline-message"
-                            className={cn(
-                              "max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm",
-                              m.internal
-                                ? "self-end border border-amber-100 bg-[#FFFBEB] text-amber-950"
-                                : mine
-                                  ? m.channel === "whatsapp"
-                                    ? "self-end bg-[#DCF8C6] text-slate-800"
-                                    : "self-end bg-[#EFF6FF] text-slate-800"
-                                  : "self-start border border-slate-200/80 bg-white text-slate-800"
-                            )}
-                          >
-                            <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                              {m.internal ? (
-                                <Lock className="h-3 w-3" />
-                              ) : null}
-                              <span className="font-medium">{m.author}</span>
-                              {m.channel === "whatsapp" ? (
-                                <MessageCircle className="h-3 w-3 opacity-60" />
-                              ) : m.channel === "email" ? (
-                                <Mail className="h-3 w-3 opacity-60" />
-                              ) : null}
-                              <span className="ml-auto">
-                                {relativeTime(m.date)}
-                              </span>
-                              {mine && m.delivery ? (
-                                <span className="text-sky-500">
-                                  {deliveryTicks(m.delivery)}
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="whitespace-pre-wrap">{m.body}</div>
-                          </div>
+                            message={m}
+                            ticketSubject={ticket?.clean_subject || ""}
+                            customerEmail={ticket?.masked_email || ""}
+                            agentEmail="c***@waterscience.in"
+                          />
                         );
                       })}
                     </div>
@@ -1078,22 +1099,26 @@ export function InboxApp() {
                     Composer disabled — read-only ticket
                   </div>
                 ) : (
-                  <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
-                    <div className="relative mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
+                  <div
+                    className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6"
+                    data-testid="email-composer"
+                  >
+                    <div className="relative mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white shadow-sm">
                       <CannedMenu
                         open={canned.open}
                         items={canned.filtered}
                         onPick={canned.pick}
                         testId="email-canned-menu"
                       />
-                      <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
+                      <div className="flex items-center gap-1 border-b border-slate-100 px-3 pt-2">
                         <button
                           type="button"
                           onClick={() => setComposerMode("reply")}
+                          data-testid="composer-reply"
                           className={cn(
                             "rounded-lg px-2.5 py-1 text-[12px] font-medium",
                             composerMode === "reply"
-                              ? "bg-white text-[#004E91] shadow-sm"
+                              ? "bg-[#EFF6FF] text-[#004E91]"
                               : "text-slate-500"
                           )}
                         >
@@ -1106,7 +1131,7 @@ export function InboxApp() {
                           className={cn(
                             "rounded-lg px-2.5 py-1 text-[12px] font-medium",
                             composerMode === "note"
-                              ? "bg-white text-amber-700 shadow-sm"
+                              ? "bg-amber-50 text-amber-800"
                               : "text-slate-500"
                           )}
                         >
@@ -1125,6 +1150,29 @@ export function InboxApp() {
                           >
                             <FileText className="h-3.5 w-3.5" />
                           </IconBtn>
+                          <label
+                            className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-50 hover:text-slate-700"
+                            title="Attach file"
+                            data-testid="composer-attach"
+                          >
+                            <PaperclipIcon />
+                            <input
+                              type="file"
+                              className="hidden"
+                              multiple
+                              onChange={(e) => {
+                                const files = Array.from(e.target.files || []);
+                                setAttachments((prev) => [
+                                  ...prev,
+                                  ...files.map((f) => ({
+                                    name: f.name,
+                                    size: f.size,
+                                  })),
+                                ]);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
                           <IconBtn
                             title="AI suggest"
                             onClick={aiSuggest}
@@ -1134,28 +1182,103 @@ export function InboxApp() {
                           </IconBtn>
                         </div>
                       </div>
+                      {composerMode === "reply" ? (
+                        <div className="space-y-0 border-b border-slate-100 px-3 py-1.5 text-[12px]">
+                          <label className="flex items-center gap-2 py-1">
+                            <span className="w-12 shrink-0 text-slate-400">
+                              To
+                            </span>
+                            <input
+                              value={composeTo}
+                              onChange={(e) => setComposeTo(e.target.value)}
+                              data-testid="composer-to"
+                              className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none"
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 py-1">
+                            <span className="w-12 shrink-0 text-slate-400">
+                              Cc
+                            </span>
+                            <input
+                              value={composeCc}
+                              onChange={(e) => setComposeCc(e.target.value)}
+                              data-testid="composer-cc"
+                              placeholder="optional"
+                              className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none placeholder:text-slate-300"
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 py-1">
+                            <span className="w-12 shrink-0 text-slate-400">
+                              Subject
+                            </span>
+                            <input
+                              value={composeSubject}
+                              onChange={(e) =>
+                                setComposeSubject(e.target.value)
+                              }
+                              data-testid="composer-subject"
+                              className="min-w-0 flex-1 bg-transparent text-[13px] text-slate-800 outline-none"
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <div className="border-b border-amber-100 bg-amber-50/50 px-3 py-2 text-[12px] text-amber-800">
+                          Internal note — not emailed to the customer. Use @Name
+                          to mention.
+                        </div>
+                      )}
                       <textarea
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
                         data-testid="composer-input"
-                        rows={3}
+                        rows={4}
                         placeholder={
                           composerMode === "note"
-                            ? "Internal note… @Name to mention · :canned"
-                            : "Write a reply… type :wsrefund or /wsrefund"
+                            ? "Write an internal note… type :canned"
+                            : "Write your reply… type :wsrefund or /wsrefund"
                         }
                         className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
                       />
-                      <div className="flex justify-end px-2 pb-2">
+                      {attachments.length ? (
+                        <div className="flex flex-wrap gap-1.5 px-3 pb-2">
+                          {attachments.map((a) => (
+                            <span
+                              key={a.name + a.size}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
+                            >
+                              {a.name}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAttachments((prev) =>
+                                    prev.filter(
+                                      (x) =>
+                                        !(
+                                          x.name === a.name &&
+                                          x.size === a.size
+                                        )
+                                    )
+                                  )
+                                }
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                      <div className="flex justify-end px-3 pb-2.5">
                         <button
                           type="button"
-                          disabled={sending || !draft.trim()}
+                          disabled={
+                            sending || (!draft.trim() && !attachments.length)
+                          }
                           onClick={send}
                           data-testid="composer-send"
                           className="inline-flex items-center gap-1.5 rounded-xl bg-[#004E91] px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#003A6E] disabled:opacity-40"
                         >
                           <Send className="h-3.5 w-3.5" />
-                          Send
+                          {composerMode === "note" ? "Log note" : "Send email"}
                         </button>
                       </div>
                     </div>
@@ -1378,6 +1501,38 @@ export function InboxApp() {
                                   {formatIst(p.deadline)}
                                 </p>
                               ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null}
+
+                    {(conv.chats || []).length ? (
+                      <section data-testid="details-linked">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                          Linked
+                        </p>
+                        <ul className="mt-2 space-y-2">
+                          {conv.chats.map((c) => (
+                            <li key={c.id}>
+                              <button
+                                type="button"
+                                data-testid={`linked-wa-${c.id}`}
+                                onClick={() =>
+                                  router.push(`/whatsapp?id=${c.id}`)
+                                }
+                                className="w-full rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-2 text-left hover:bg-emerald-50"
+                              >
+                                <p className="text-[13px] font-medium text-emerald-900">
+                                  WhatsApp chat · {c.account_label}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-emerald-800/70">
+                                  {c.message_count ?? 0} messages
+                                  {c.last_message_at
+                                    ? ` · ${formatIst(c.last_message_at)}`
+                                    : ""}
+                                </p>
+                              </button>
                             </li>
                           ))}
                         </ul>
@@ -1643,6 +1798,167 @@ function ChannelIcon({ channel }: { channel: string }) {
   if (channel === "whatsapp")
     return <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />;
   return <Mail className="h-3.5 w-3.5 text-slate-400" />;
+}
+
+function PaperclipIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-3.5 w-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 01-7.78-7.78l8.49-8.49a3.5 3.5 0 014.95 4.95l-8.5 8.49a1.5 1.5 0 01-2.12-2.12l7.79-7.78" />
+    </svg>
+  );
+}
+
+function LinkedWhatsAppCard({
+  chat,
+  onOpen,
+}: {
+  chat: ChatDetail;
+  onOpen: () => void;
+}) {
+  const n = chat.message_count ?? 0;
+  return (
+    <button
+      type="button"
+      data-testid="linked-wa-card"
+      onClick={onOpen}
+      className="flex w-full items-start gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3 text-left transition hover:bg-emerald-50"
+    >
+      <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-semibold text-emerald-950">
+          WhatsApp chat · {chat.account_label || "Main"}
+        </p>
+        <p className="mt-0.5 text-[12px] text-emerald-900/70">
+          {n} message{n === 1 ? "" : "s"}
+          {chat.last_message_at ? ` · last ${formatIst(chat.last_message_at)}` : ""}
+        </p>
+        {chat.preview ? (
+          <p className="mt-1 line-clamp-2 text-[12px] text-slate-600">
+            {chat.preview}
+          </p>
+        ) : null}
+        <span className="mt-2 inline-flex text-[12px] font-medium text-[#004E91]">
+          Open WhatsApp chat →
+        </span>
+      </div>
+    </button>
+  );
+}
+
+function EmailMessageCard({
+  message,
+  ticketSubject,
+  customerEmail,
+  agentEmail,
+}: {
+  message: TimelineMsg;
+  ticketSubject: string;
+  customerEmail: string;
+  agentEmail: string;
+}) {
+  const [showQuoted, setShowQuoted] = useState(false);
+  const { main, quoted } = useMemo(
+    () => splitEmailBody(message.body || ""),
+    [message.body]
+  );
+  const isNote = message.internal;
+  const isAgent = message.role === "agent" || message.role === "lead";
+  const fromEmail = isAgent ? agentEmail : customerEmail || message.email || "";
+  const toEmail = isAgent ? customerEmail || "customer" : agentEmail;
+  const showSubject =
+    message.subject &&
+    ticketSubject &&
+    message.subject.trim() !== ticketSubject.trim();
+
+  if (isNote) {
+    return (
+      <article
+        data-testid="timeline-message"
+        data-email-kind="note"
+        className="rounded-xl border border-amber-200/80 bg-[#FFFBEB] px-4 py-3"
+      >
+        <div className="mb-2 flex items-center gap-2 text-[12px]">
+          <Lock className="h-3.5 w-3.5 text-amber-700" />
+          <span className="font-semibold text-amber-900">Internal note</span>
+          <span className="text-amber-800/70">{message.author}</span>
+          <span className="ml-auto text-amber-800/60">
+            {formatIst(message.date)}
+          </span>
+        </div>
+        <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-amber-950">
+          {main || message.body}
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article
+      data-testid="timeline-message"
+      data-email-kind={isAgent ? "out" : "in"}
+      className={cn(
+        "rounded-xl border bg-white px-4 py-3 shadow-sm",
+        isAgent
+          ? "border-l-[3px] border-l-[#004E91] border-slate-200"
+          : "border-slate-200"
+      )}
+    >
+      <header className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-[14px] font-semibold text-[#0f1c2e]">
+              {message.author}
+            </span>
+            {fromEmail ? (
+              <span className="text-[12px] text-slate-400">&lt;{fromEmail}&gt;</span>
+            ) : null}
+            {isAgent ? (
+              <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#004E91]">
+                You replied
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-0.5 text-[12px] text-slate-500">
+            To: {toEmail || "—"}
+          </p>
+          {showSubject ? (
+            <p className="mt-0.5 text-[12px] text-slate-500">
+              Subject: {message.subject}
+            </p>
+          ) : null}
+        </div>
+        <time className="shrink-0 text-[12px] text-slate-400">
+          {formatIst(message.date)}
+        </time>
+      </header>
+      <div className="mt-3 whitespace-pre-wrap text-[14px] leading-relaxed text-slate-800">
+        {main || message.body}
+      </div>
+      {quoted ? (
+        <div className="mt-2">
+          <button
+            type="button"
+            data-testid="show-quoted"
+            onClick={() => setShowQuoted((v) => !v)}
+            className="text-[12px] font-medium text-slate-500 hover:text-[#004E91]"
+          >
+            {showQuoted ? "Hide quoted text" : "… show quoted text"}
+          </button>
+          {showQuoted ? (
+            <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-slate-500">
+              {quoted}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+    </article>
+  );
 }
 
 function StageMenuItem({

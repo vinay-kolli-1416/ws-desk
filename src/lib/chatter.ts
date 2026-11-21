@@ -222,35 +222,24 @@ function fromTicketMessage(ticket: Ticket, m: TicketMessage): ChatterEvent {
   };
 }
 
+/** One collapsed History entry per linked WhatsApp chat session (not every message). */
 function fromWhatsApp(ticket: Ticket, chat: WhatsAppChat): ChatterEvent[] {
-  return (chat.messages || []).map((m) => {
-    const from = String(m.from || m.sender_role || "");
-    const isCustomer = /customer|partner/i.test(from);
-    const isBot = /bot/i.test(from);
-    const author =
-      m.author ||
-      (isCustomer
-        ? ticket.partner_name || chat.display_name || "Customer"
-        : isBot
-          ? "Bot"
-          : from || "Agent");
-    const body = stripHtml(m.body || "");
-    return {
-      id: `wa-${chat.id}-${m.id}`,
-      date: m.date,
-      author,
+  const msgs = chat.messages || [];
+  if (!msgs.length && !chat.last_message_at) return [];
+  const last = msgs[msgs.length - 1];
+  const preview = stripHtml(last?.body || chat.display_name || "");
+  const date = last?.date || chat.last_message_at || ticket.write_date;
+  return [
+    {
+      id: `wa-session-${chat.id}`,
+      date,
+      author: chat.display_name || ticket.partner_name || "Customer",
       kind: "whatsapp" as const,
-      summary: m.internal
-        ? `WhatsApp note · ${chat.account_label}`
-        : isCustomer
-          ? `WhatsApp message from customer · ${chat.account_label}`
-          : isBot
-            ? `WhatsApp bot · ${chat.account_label}`
-            : `WhatsApp message from agent · ${chat.account_label}`,
-      body,
+      summary: `WhatsApp chat · ${chat.account_label || "Main"} · ${msgs.length} message${msgs.length === 1 ? "" : "s"}`,
+      body: preview ? preview.slice(0, 280) : undefined,
       source: "derived" as const,
-    };
-  });
+    },
+  ];
 }
 
 function fromSlaPolicies(ticket: Ticket): ChatterEvent[] {
