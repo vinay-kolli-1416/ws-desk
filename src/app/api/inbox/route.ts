@@ -6,6 +6,11 @@ import {
   filterInboxRows,
   stageCounts,
 } from "@/lib/unified-inbox";
+import {
+  scopeTicketsByView,
+  ticketScopeCounts,
+} from "@/lib/access";
+import type { TicketScope } from "@/lib/types";
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -13,6 +18,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const url = new URL(req.url);
+  const scope = (url.searchParams.get("scope") || "mine") as TicketScope;
   const tab = url.searchParams.get("tab") || "New";
   const meta = getMeta();
   const team =
@@ -20,7 +26,11 @@ export async function GET(req: Request) {
     meta.teams.find((t) => t.name === "Customer Care") ||
     meta.teams[0];
   const teamName = team?.name;
-  const all = buildTicketInbox(listTickets(), session);
+
+  const allTickets = listTickets();
+  const scopeCounts = ticketScopeCounts(allTickets, session);
+  const scopedTickets = scopeTicketsByView(allTickets, session, scope);
+  const all = buildTicketInbox(scopedTickets, session);
   const items = filterInboxRows(all, tab, {
     q: url.searchParams.get("q") || undefined,
     team: teamName,
@@ -52,6 +62,8 @@ export async function GET(req: Request) {
     items,
     count: items.length,
     counts,
+    scope,
+    scopeCounts,
     openStages,
     closedStages,
     team: team?.name || null,

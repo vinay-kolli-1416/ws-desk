@@ -1,8 +1,13 @@
 import { isLead, isManager } from "./roles";
-import type { SessionUser, Ticket, WhatsAppChat } from "./types";
+import type { SessionUser, Ticket, TicketScope, WhatsAppChat } from "./types";
 
 function agentOwnsTicket(t: Ticket, session: SessionUser) {
   return t.user_id === session.agentId;
+}
+
+function agentMentionedOnTicket(t: Ticket, session: SessionUser) {
+  const ids = t.mentioned_user_ids || [];
+  return ids.includes(session.agentId);
 }
 
 function agentOwnsChat(c: WhatsAppChat, session: SessionUser) {
@@ -18,23 +23,74 @@ function agentOwnsChat(c: WhatsAppChat, session: SessionUser) {
   return false;
 }
 
-export function scopeTickets(tickets: Ticket[], session: SessionUser, view: string) {
-  if (isLead(session)) return tickets;
+/** Managers keep full edit on every ticket. Agents edit own + mentioned. */
+export function canEditTicket(t: Ticket, session: SessionUser) {
+  if (isManager(session)) return true;
+  if (agentOwnsTicket(t, session)) return true;
+  if (agentMentionedOnTicket(t, session)) return true;
+  return false;
+}
+
+/** Everyone may view any ticket (All Tickets is visible to agents). */
+export function canAccessTicket(_t: Ticket, _session: SessionUser) {
+  return true;
+}
+
+export function isMentionedOnTicket(t: Ticket, session: SessionUser) {
+  return agentMentionedOnTicket(t, session);
+}
+
+export function scopeTicketsByView(
+  tickets: Ticket[],
+  session: SessionUser,
+  scope: TicketScope | string
+): Ticket[] {
+  if (scope === "mine") {
+    return tickets.filter((t) => agentOwnsTicket(t, session));
+  }
+  if (scope === "support") {
+    return tickets.filter((t) => agentMentionedOnTicket(t, session));
+  }
+  // all
+  return tickets;
+}
+
+export function ticketScopeCounts(tickets: Ticket[], session: SessionUser) {
+  return {
+    mine: tickets.filter((t) => agentOwnsTicket(t, session)).length,
+    support: tickets.filter((t) => agentMentionedOnTicket(t, session)).length,
+    all: tickets.length,
+  };
+}
+
+/** @deprecated prefer scopeTicketsByView — kept for older ticket list routes */
+export function scopeTickets(
+  tickets: Ticket[],
+  session: SessionUser,
+  view: string
+) {
   if (view === "unassigned") {
     return tickets.filter((t) => !t.user_id && !t.stage_fold);
   }
-  return tickets.filter((t) => agentOwnsTicket(t, session));
+  if (view === "all_open" || view === "all") {
+    if (isLead(session) || isManager(session)) return tickets;
+    return tickets;
+  }
+  return scopeTicketsByView(tickets, session, "mine");
 }
 
-export function canAccessTicket(t: Ticket, session: SessionUser) {
-  if (isLead(session)) return true;
-  if (!t.user_id) return true;
-  return agentOwnsTicket(t, session);
-}
-
-export function scopeChats(chats: WhatsAppChat[], session: SessionUser, queue: string) {
+export function scopeChats(
+  chats: WhatsAppChat[],
+  session: SessionUser,
+  queue: string
+) {
   if (isManager(session)) return chats;
-  if (queue === "missed" || queue === "unassigned" || queue === "bot" || queue === "open") {
+  if (
+    queue === "missed" ||
+    queue === "unassigned" ||
+    queue === "bot" ||
+    queue === "open"
+  ) {
     return chats.filter(
       (c) =>
         agentOwnsChat(c, session) ||
@@ -57,6 +113,6 @@ export function canAccessChat(c: WhatsAppChat, session: SessionUser) {
   if (!c.assigned_user_id || c.ws_missed_chat || c.chat_status === "missed")
     return true;
   if (c.console_tab === "bot" || c.chat_status === "bot_handling") return true;
-  if (c.console_tab === "open") return true; // shared open visibility
+  if (c.console_tab === "open") return true;
   return agentOwnsChat(c, session);
 }

@@ -138,7 +138,11 @@ export async function PATCH(
         );
       }
       let text = tpl.body.replace(/\{\{1\}\}/g, existing.display_name);
-      text = fillCanned(text, session.displayName);
+      text = fillCanned(text, {
+        agentName: session.displayName,
+        customerName: existing.display_name,
+        ticketNumber: existing.ticket_id || "",
+      });
       const chat = postChatMessage(existing.id, text, {
         author: session.displayName,
         template: true,
@@ -208,7 +212,12 @@ export async function PATCH(
           { status: 400 }
         );
       }
-      const chat = transferChat(existing.id, toUserId, session);
+      const chat = transferChat(
+        existing.id,
+        toUserId,
+        session,
+        body.note ? String(body.note) : undefined
+      );
       return NextResponse.json({
         chat,
         demoMode: true,
@@ -262,11 +271,21 @@ export async function PATCH(
       });
     }
 
-    if (body.body) {
-      const text = fillCanned(String(body.body), session.displayName);
+    if (body.body || (body.attachments || []).length) {
+      let text = fillCanned(String(body.body || ""), {
+        agentName: session.displayName,
+        customerName: existing.display_name,
+        ticketNumber: existing.ticket_id || "",
+      });
+      if ((body.attachments || []).length && !text.trim()) {
+        text = `Attached: ${(body.attachments as { name: string }[])
+          .map((a) => a.name)
+          .join(", ")}`;
+      }
       const chat = postChatMessage(existing.id, text, {
         author: session.displayName,
         internal: Boolean(body.internal),
+        attachments: Array.isArray(body.attachments) ? body.attachments : [],
       });
       return NextResponse.json({
         chat,

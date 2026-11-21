@@ -30,6 +30,8 @@ interface DemoOverrides {
   createdChats: WhatsAppChat[];
   deletedTicketIds: number[];
   agentAvailability?: AgentAvailability[];
+  cannedResponses?: CannedResponse[];
+  deletedCannedIds?: number[];
 }
 
 function dataPath(...parts: string[]) {
@@ -49,6 +51,8 @@ function emptyOverrides(): DemoOverrides {
     createdTickets: [],
     createdChats: [],
     deletedTicketIds: [],
+    cannedResponses: [],
+    deletedCannedIds: [],
   };
 }
 
@@ -145,6 +149,12 @@ function normalizeTicket(raw: Record<string, unknown>): Ticket {
       typeof raw.avg_response_hours === "number"
         ? raw.avg_response_hours
         : false,
+    snooze_until: raw.snooze_until ? String(raw.snooze_until) : false,
+    mentioned_user_ids: Array.isArray(raw.mentioned_user_ids)
+      ? (raw.mentioned_user_ids as unknown[])
+          .map((x) => Number(x))
+          .filter((n) => Number.isFinite(n) && n > 0)
+      : [],
   };
 }
 
@@ -495,6 +505,13 @@ function applyOverrides(): typeof cache {
   }
 
   const oAvail = o.agentAvailability;
+  const deletedCanned = new Set(o.deletedCannedIds || []);
+  const cannedBase = base.canned.filter((c) => !deletedCanned.has(c.id));
+  const cannedExtra = o.cannedResponses || [];
+  const cannedMap = new Map<number, CannedResponse>();
+  for (const c of cannedBase) cannedMap.set(c.id, c);
+  for (const c of cannedExtra) cannedMap.set(c.id, c);
+
   return {
     ...base,
     tickets: [...ticketMap.values()].sort(
@@ -506,6 +523,7 @@ function applyOverrides(): typeof cache {
         new Date(b.last_message_at).getTime() -
         new Date(a.last_message_at).getTime()
     ),
+    canned: [...cannedMap.values()].sort((a, b) => a.source.localeCompare(b.source)),
     agentAvailability: oAvail?.length ? oAvail : base.agentAvailability,
     loadedAt: Date.now(),
   };
@@ -601,7 +619,13 @@ export function patchTicket(id: number, patch: TicketPatch): Ticket {
 export function postTicketMessage(
   id: number,
   body: string,
-  opts: { internal?: boolean; author: string; channel?: string }
+  opts: {
+    internal?: boolean;
+    author: string;
+    channel?: string;
+    attachments?: { name: string; size: number; mime?: string }[];
+    mentionedUserIds?: number[];
+  }
 ): Ticket {
   const o = readOverrides();
   const msg: TicketMessage = {
@@ -614,14 +638,28 @@ export function postTicketMessage(
     is_system_notice: false,
     body,
     channel: opts.channel || "email",
+    attachments: opts.attachments || [],
   };
   o.ticketMessages[String(id)] = [
     ...(o.ticketMessages[String(id)] || []),
     msg,
   ];
+  const existing = getTicket(id);
+  const mentionPatch: Partial<Ticket> = {
+    write_date: msg.date,
+  };
+  if (opts.internal && opts.mentionedUserIds?.length) {
+    const merged = [
+      ...new Set([
+        ...(existing?.mentioned_user_ids || []),
+        ...opts.mentionedUserIds,
+      ]),
+    ];
+    mentionPatch.mentioned_user_ids = merged;
+  }
   o.tickets[String(id)] = {
     ...(o.tickets[String(id)] || {}),
-    write_date: msg.date,
+    ...mentionPatch,
   };
   writeOverrides(o);
   invalidateStore();
@@ -654,6 +692,8 @@ export function postChatMessage(
     author: string;
     from?: "agent" | "bot" | "system";
     template?: boolean;
+    allowExpired?: boolean;
+    attachments?: { name: string; size: number; mime?: string }[];
   }
 ): WhatsAppChat {
   const existing = getChat(id);
@@ -661,6 +701,7 @@ export function postChatMessage(
   if (
     !opts.internal &&
     !opts.template &&
+    !opts.allowExpired &&
     existing.window_status === "expired"
   ) {
     throw new Error(
@@ -678,6 +719,7 @@ export function postChatMessage(
     wa_delivery_state: opts.internal ? undefined : "sent",
     body,
     author: opts.author,
+    attachments: opts.attachments || [],
   };
   const key = String(existing.id);
   o.chatMessages[key] = [...(o.chatMessages[key] || []), msg];
@@ -761,6 +803,7 @@ export function createTicket(input: {
     extracted_awbs: [],
     linked_chat_ids: input.linked_chat_ids || [],
     linked_orders: [],
+    mentioned_user_ids: [],
     messages: [
       {
         id: Date.now(),
@@ -842,11 +885,66 @@ export function linkChatToTicket(chatId: number, ticketId: number) {
   return { chat: getChat(chat.id)!, ticket: getTicket(ticketId)! };
 }
 
-export function fillCanned(text: string, agentFirstName: string) {
+export function fillCanned(
+  text: string,
+  opts: {
+    agentName?: string;
+    customerName?: string;
+    ticketNumber?: string | number;
+  } = {}
+) {
+  const agent = (opts.agentName || "").split(/\s+/)[0] || opts.agentName || "";
+  const customer =
+    (opts.customerName || "").split(/\s+/)[0] || opts.customerName || "";
+  const ticket = opts.ticketNumber != null ? String(opts.ticketNumber) : "";
   return text
-    .replace(/%attender\.name%/gi, agentFirstName)
-    .replace(/\{\{agent\}\}/gi, agentFirstName)
-    .replace(/\{\{1\}\}/g, agentFirstName);
+    .replace(/%attender\.name%/gi, agent)
+    .replace(/%partner\.name%/gi, customer)
+    .replace(/%customer\.name%/gi, customer)
+    .replace(/%ticket\.number%/gi, ticket)
+    .replace(/%ticket\.id%/gi, ticket)
+    .replace(/\{\{agent\}\}/gi, agent)
+    .replace(/\{\{customer\}\}/gi, customer)
+    .replace(/\{\{ticket\}\}/gi, ticket)
+    .replace(/\{\{1\}\}/g, customer || agent)
+    .replace(/\{\{2\}\}/g, ticket || agent);
+}
+
+export function listCanned(): CannedResponse[] {
+  return getStore().canned;
+}
+
+export function upsertCanned(
+  input: Partial<CannedResponse> & { source: string; substitution: string }
+): CannedResponse {
+  const o = readOverrides();
+  const existing = listCanned().find(
+    (c) => c.id === input.id || c.source === input.source
+  );
+  const id = existing?.id || input.id || 800000 + Math.floor(Math.random() * 90000);
+  const row: CannedResponse = {
+    id,
+    source: input.source.replace(/^\//, "").trim(),
+    substitution: input.substitution,
+    description: input.description ?? existing?.description ?? false,
+    is_shared: input.is_shared ?? existing?.is_shared ?? true,
+  };
+  const others = (o.cannedResponses || []).filter((c) => c.id !== id);
+  o.cannedResponses = [...others, row];
+  if (o.deletedCannedIds) {
+    o.deletedCannedIds = o.deletedCannedIds.filter((x) => x !== id);
+  }
+  writeOverrides(o);
+  invalidateStore();
+  return row;
+}
+
+export function deleteCanned(id: number) {
+  const o = readOverrides();
+  o.cannedResponses = (o.cannedResponses || []).filter((c) => c.id !== id);
+  o.deletedCannedIds = [...new Set([...(o.deletedCannedIds || []), id])];
+  writeOverrides(o);
+  invalidateStore();
 }
 
 export function getConsoleConfig(): ConsoleConfig {

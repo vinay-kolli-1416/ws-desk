@@ -26,7 +26,11 @@ type Meta = {
   mail_templates: { id: number; name: string; subject: string; body_text: string }[];
   wa_templates: { id: number; name: string; body: string; category: string }[];
   agents: { id: number; name: string; first_name: string; online: boolean }[];
-  session: { displayName: string; agentId: number; role: "lead" | "agent" };
+  session: {
+    displayName: string;
+    agentId: number;
+    role: "lead" | "agent" | "manager";
+  };
 };
 
 type Row = {
@@ -69,6 +73,8 @@ type TicketDetail = {
   masked_email: string;
   linked_orders: { name: string; state?: string; amount_total?: number; awb?: string }[];
   related?: boolean;
+  mentioned_user_ids?: number[];
+  can_edit?: boolean;
 };
 
 type ChatDetail = {
@@ -91,6 +97,7 @@ type ChatDetail = {
 };
 
 type Conversation = Row & {
+  can_edit?: boolean;
   timeline: {
     id: string;
     date: string;
@@ -106,11 +113,19 @@ type Conversation = Row & {
   chats: ChatDetail[];
 };
 
+type TicketScope = "mine" | "support" | "all";
+
 export function InboxApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const deepTicket = searchParams.get("ticket");
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [scope, setScope] = useState<TicketScope>("mine");
+  const [scopeCounts, setScopeCounts] = useState({
+    mine: 0,
+    support: 0,
+    all: 0,
+  });
   const [tab, setTab] = useState("New");
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState({
@@ -150,14 +165,18 @@ export function InboxApp() {
   const filterRef = useRef<HTMLDivElement>(null);
   const closedRef = useRef<HTMLDivElement>(null);
 
-  const isLead = meta?.session?.role === "lead";
+  const isLead =
+    meta?.session?.role === "lead" || meta?.session?.role === "manager";
   const ticket = conv?.tickets?.find((t) => !t.related) || conv?.tickets?.[0] || null;
   const chat = conv?.chats?.[0] || null;
+  const canEdit = conv?.can_edit !== false && ticket?.can_edit !== false;
+  const readOnly = Boolean(ticket && conv && !canEdit);
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
   useEffect(() => {
     if (deepTicket) {
       setSelectedId(`t-${deepTicket}`);
+      setScope("all");
       setTab("all");
     }
   }, [deepTicket]);
@@ -165,23 +184,33 @@ export function InboxApp() {
   useEffect(() => {
     fetch("/api/meta")
       .then((r) => r.json())
-      .then(setMeta)
+      .then((m) => {
+        setMeta(m);
+        // Managers default to All Tickets; agents to My Tickets
+        if (
+          !deepTicket &&
+          (m.session?.role === "lead" || m.session?.role === "manager")
+        ) {
+          setScope("all");
+        }
+      })
       .catch(() => {});
-  }, []);
+  }, [deepTicket]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
-    const params = new URLSearchParams({ tab });
+    const params = new URLSearchParams({ tab, scope });
     if (q) params.set("q", q);
     Object.entries(filters).forEach(([k, v]) => v && params.set(k, v));
     const res = await fetch(`/api/inbox?${params}`);
     const data = await res.json();
     setItems(data.items || []);
     setCounts(data.counts || {});
+    if (data.scopeCounts) setScopeCounts(data.scopeCounts);
     if (data.openStages) setOpenStages(data.openStages);
     if (data.closedStages) setClosedStages(data.closedStages);
     setLoading(false);
-  }, [tab, q, filters]);
+  }, [tab, scope, q, filters]);
 
   useEffect(() => {
     const t = setTimeout(loadList, 120);
@@ -292,7 +321,7 @@ export function InboxApp() {
   }
 
   async function patchTicket(body: Record<string, unknown>) {
-    if (!ticket) return;
+    if (!ticket || readOnly) return;
     const res = await fetch(`/api/tickets/${ticket.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -304,19 +333,19 @@ export function InboxApp() {
   }
 
   async function addTag(name: string) {
-    if (!ticket || ticket.tags.includes(name)) return;
+    if (readOnly || !ticket || ticket.tags.includes(name)) return;
     await patchTicket({ tags: [...ticket.tags, name] });
     setTagPickerOpen(false);
     setTagQuery("");
   }
 
   async function removeTag(name: string) {
-    if (!ticket) return;
+    if (readOnly || !ticket) return;
     await patchTicket({ tags: ticket.tags.filter((t) => t !== name) });
   }
 
   async function send() {
-    if (!draft.trim() || !ticket) return;
+    if (!draft.trim() || !ticket || readOnly) return;
     setSending(true);
     try {
       const res = await fetch(`/api/tickets/${ticket.id}/messages`, {
@@ -329,7 +358,7 @@ export function InboxApp() {
       });
       const data = await res.json();
       setNotice(data.notice || data.error || "");
-      setDraft("");
+      if (res.ok) setDraft("");
       await refresh();
     } finally {
       setSending(false);
@@ -364,6 +393,38 @@ export function InboxApp() {
         )}
       >
         <div className="shrink-0 space-y-3 border-b border-slate-100 px-4 py-3">
+          <div
+            className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+            data-testid="ticket-scope-tabs"
+          >
+            {(
+              [
+                { id: "mine" as const, label: "My Tickets" },
+                { id: "support" as const, label: "Support Tickets" },
+                { id: "all" as const, label: "All Tickets" },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                data-testid={`scope-${s.id}`}
+                onClick={() => {
+                  setScope(s.id);
+                  setSelectedId(null);
+                }}
+                className={cn(
+                  "flex-1 whitespace-nowrap rounded-[10px] px-2.5 py-1.5 text-[12px] font-medium transition",
+                  scope === s.id
+                    ? "bg-white text-[#004E91] shadow-sm"
+                    : "text-slate-500"
+                )}
+              >
+                {s.label}
+                <span className="ml-1 opacity-70">{scopeCounts[s.id] ?? 0}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center gap-2">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -631,6 +692,14 @@ export function InboxApp() {
           <>
             {/* Full-width header — never covered by drawer */}
             <header className="flex shrink-0 flex-col gap-2 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur">
+              {readOnly ? (
+                <div
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-600"
+                  data-testid="readonly-banner"
+                >
+                  Read-only: not assigned to you or mentioned
+                </div>
+              ) : null}
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -669,11 +738,13 @@ export function InboxApp() {
                   value={ticket.stage_name}
                   onChange={(v) => patchTicket({ stage_name: v })}
                   testId="status-select"
+                  disabled={readOnly}
                   options={teamStages.map((s) => [s.name, s.name])}
                 />
 
                 <select
                   value={ticket.user_id || ""}
+                  disabled={readOnly}
                   onChange={(e) => {
                     const id = Number(e.target.value);
                     const agent = meta?.agents.find((a) => a.id === id);
@@ -683,7 +754,7 @@ export function InboxApp() {
                     });
                   }}
                   data-testid="assign-select"
-                  className="h-8 max-w-[120px] rounded-full border border-slate-200 bg-white px-2 text-[12px]"
+                  className="h-8 max-w-[120px] rounded-full border border-slate-200 bg-white px-2 text-[12px] disabled:opacity-50"
                   title="Assignee"
                 >
                   <option value="">Assignee</option>
@@ -850,77 +921,86 @@ export function InboxApp() {
                   </p>
                 ) : null}
 
-                <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
-                  <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
-                    <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setComposerMode("reply")}
-                        className={cn(
-                          "rounded-lg px-2.5 py-1 text-[12px] font-medium",
-                          composerMode === "reply"
-                            ? "bg-white text-[#004E91] shadow-sm"
-                            : "text-slate-500"
-                        )}
-                      >
-                        Reply
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setComposerMode("note")}
-                        data-testid="composer-note"
-                        className={cn(
-                          "rounded-lg px-2.5 py-1 text-[12px] font-medium",
+                {readOnly ? (
+                  <div
+                    className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-4 text-center text-[13px] text-slate-400"
+                    data-testid="composer-readonly"
+                  >
+                    Composer disabled — read-only ticket
+                  </div>
+                ) : (
+                  <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
+                    <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
+                      <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setComposerMode("reply")}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[12px] font-medium",
+                            composerMode === "reply"
+                              ? "bg-white text-[#004E91] shadow-sm"
+                              : "text-slate-500"
+                          )}
+                        >
+                          Reply
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setComposerMode("note")}
+                          data-testid="composer-note"
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-[12px] font-medium",
+                            composerMode === "note"
+                              ? "bg-white text-amber-700 shadow-sm"
+                              : "text-slate-500"
+                          )}
+                        >
+                          Note
+                        </button>
+                        <div className="ml-auto flex items-center gap-1">
+                          <IconBtn
+                            title="Templates"
+                            onClick={() => setShowTemplates(true)}
+                            testId="composer-templates"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                          </IconBtn>
+                          <IconBtn
+                            title="AI suggest"
+                            onClick={aiSuggest}
+                            testId="ai-suggest"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                          </IconBtn>
+                        </div>
+                      </div>
+                      <textarea
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        data-testid="composer-input"
+                        rows={3}
+                        placeholder={
                           composerMode === "note"
-                            ? "bg-white text-amber-700 shadow-sm"
-                            : "text-slate-500"
-                        )}
-                      >
-                        Note
-                      </button>
-                      <div className="ml-auto flex items-center gap-1">
-                        <IconBtn
-                          title="Templates"
-                          onClick={() => setShowTemplates(true)}
-                          testId="composer-templates"
+                            ? "Internal note… use @Name to mention"
+                            : "Write a reply…"
+                        }
+                        className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
+                      />
+                      <div className="flex justify-end px-2 pb-2">
+                        <button
+                          type="button"
+                          disabled={sending || !draft.trim()}
+                          onClick={send}
+                          data-testid="composer-send"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#004E91] px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#003A6E] disabled:opacity-40"
                         >
-                          <FileText className="h-3.5 w-3.5" />
-                        </IconBtn>
-                        <IconBtn
-                          title="AI suggest"
-                          onClick={aiSuggest}
-                          testId="ai-suggest"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                        </IconBtn>
+                          <Send className="h-3.5 w-3.5" />
+                          Send
+                        </button>
                       </div>
                     </div>
-                    <textarea
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      data-testid="composer-input"
-                      rows={3}
-                      placeholder={
-                        composerMode === "note"
-                          ? "Write an internal note…"
-                          : "Write a reply…"
-                      }
-                      className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
-                    />
-                    <div className="flex justify-end px-2 pb-2">
-                      <button
-                        type="button"
-                        disabled={sending || !draft.trim()}
-                        onClick={send}
-                        data-testid="composer-send"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#004E91] px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#003A6E] disabled:opacity-40"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                        Send
-                      </button>
-                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Details drawer — sits beside conversation, below header */}
@@ -963,12 +1043,14 @@ export function InboxApp() {
                       <FieldSelect
                         label="Stage"
                         value={ticket.stage_name}
+                        disabled={readOnly}
                         onChange={(v) => patchTicket({ stage_name: v })}
                         options={teamStages.map((s) => [s.name, s.name])}
                       />
                       <FieldSelect
                         label="Priority"
                         value={String(ticket.priority)}
+                        disabled={readOnly}
                         onChange={(v) =>
                           patchTicket({ priority: Number(v) })
                         }
@@ -980,6 +1062,7 @@ export function InboxApp() {
                       <FieldSelect
                         label="Assignee"
                         value={ticket.user_id ? String(ticket.user_id) : ""}
+                        disabled={readOnly}
                         onChange={(v) => {
                           const id = Number(v);
                           const agent = meta?.agents.find((a) => a.id === id);
@@ -998,6 +1081,7 @@ export function InboxApp() {
                       <FieldSelect
                         label="Team"
                         value={ticket.team_name}
+                        disabled={readOnly}
                         onChange={(v) => {
                           const team = meta?.teams.find((t) => t.name === v);
                           if (team)
@@ -1368,11 +1452,13 @@ function FieldSelect({
   value,
   onChange,
   options,
+  disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: [string, string][];
+  disabled?: boolean;
 }) {
   return (
     <label className="block">
@@ -1381,8 +1467,9 @@ function FieldSelect({
       </span>
       <select
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1.5 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px]"
+        className="mt-1.5 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px] disabled:opacity-50"
       >
         {options.map(([v, l]) => (
           <option key={`${label}-${v}`} value={v}>
@@ -1400,21 +1487,24 @@ function LabeledSelect({
   onChange,
   options,
   testId,
+  disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: [string, string][];
   testId?: string;
+  disabled?: boolean;
 }) {
   return (
     <label className="hidden items-center gap-1.5 sm:flex" title={label}>
       <span className="sr-only">{label}</span>
       <select
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         data-testid={testId}
-        className="max-w-[180px] rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[12px]"
+        className="max-w-[180px] rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[12px] disabled:opacity-50"
       >
         {options.map(([v, l]) => (
           <option key={v} value={v}>

@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { listTickets, listChats, getTicket } from "@/lib/store";
 import { buildTicketInbox } from "@/lib/unified-inbox";
-import { canAccessTicket, canAccessChat } from "@/lib/access";
+import {
+  canAccessTicket,
+  canAccessChat,
+  canEditTicket,
+} from "@/lib/access";
 import {
   computeChatTicketLinks,
   chatsForTicket,
@@ -26,14 +30,19 @@ export async function GET(
     rows.find((r) => r.id === id) ||
     rows.find((r) => r.primary_ticket_id === ticketId);
 
-  if (!row) {
+  const ticket = row
+    ? getTicket(row.primary_ticket_id)
+    : getTicket(ticketId);
+  if (!ticket || !canAccessTicket(ticket, session)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-
-  const ticket = getTicket(row.primary_ticket_id);
-  if (!ticket || !canAccessTicket(ticket, session)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const displayRow =
+    row ||
+    buildTicketInbox([ticket], session)[0];
+  if (!displayRow) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+  const canEdit = canEditTicket(ticket, session);
 
   const rawChats = chatsForTicket(ticket, listChats()).filter((c) =>
     canAccessChat(c, session)
@@ -63,7 +72,8 @@ export async function GET(
 
   return NextResponse.json({
     conversation: {
-      ...row,
+      ...displayRow,
+      can_edit: canEdit,
       tickets: [
         {
           id: ticket.id,
@@ -87,6 +97,8 @@ export async function GET(
           masked_email: ticket.masked_email,
           linked_orders: ticket.linked_orders,
           channel: ticket.channel,
+          mentioned_user_ids: ticket.mentioned_user_ids || [],
+          can_edit: canEdit,
         },
         ...relatedTickets.map((t) => ({
           id: t.id,

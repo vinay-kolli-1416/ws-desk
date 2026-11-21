@@ -101,6 +101,12 @@ export interface LinkedOrder {
   awb?: string;
 }
 
+export interface MessageAttachment {
+  name: string;
+  size: number;
+  mime?: string;
+}
+
 export interface TicketMessage {
   id: number;
   date: string;
@@ -111,6 +117,7 @@ export interface TicketMessage {
   is_system_notice: boolean;
   body: string;
   channel?: string;
+  attachments?: MessageAttachment[];
 }
 
 export interface Ticket {
@@ -153,6 +160,9 @@ export interface Ticket {
   messages: TicketMessage[];
   first_response_hours?: number | false;
   avg_response_hours?: number | false;
+  snooze_until?: string | false;
+  /** Odoo user ids @mentioned in internal notes on this ticket. */
+  mentioned_user_ids: number[];
 }
 
 export interface LinkCandidate {
@@ -175,6 +185,7 @@ export interface WhatsAppMessage {
   wa_delivery_state?: string;
   body: string;
   author?: string;
+  attachments?: MessageAttachment[];
 }
 
 export interface WhatsAppChat {
@@ -282,7 +293,11 @@ export interface TicketPatch {
   clean_subject?: string;
   team_id?: number;
   team_name?: string;
+  snooze_until?: string | false;
+  mentioned_user_ids?: number[];
 }
+
+export type TicketScope = "mine" | "support" | "all";
 
 export interface ChatPatch {
   chat_status?: ChatStatus;

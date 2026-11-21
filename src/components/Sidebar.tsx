@@ -10,10 +10,11 @@ import {
   LogOut,
   Menu,
   X,
+  MessageSquareText,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { roleLabel, type UserRole } from "@/lib/roles";
+import { isManager, roleLabel, type UserRole } from "@/lib/roles";
 
 function Nav({
   displayName,
@@ -51,6 +52,16 @@ function Nav({
       icon: LayoutDashboard,
       active: pathname.startsWith("/dashboard"),
     },
+    ...(isManager({ username: "", displayName, agentId: 0, role })
+      ? [
+          {
+            href: "/canned",
+            label: "Canned",
+            icon: MessageSquareText,
+            active: pathname.startsWith("/canned"),
+          },
+        ]
+      : []),
   ];
 
   return (

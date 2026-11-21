@@ -203,7 +203,8 @@ export function autoAssignChat(chatId: number): WhatsAppChat | null {
 export function transferChat(
   chatId: number,
   toUserId: number,
-  actor: SessionUser
+  actor: SessionUser,
+  note?: string
 ): WhatsAppChat {
   const chat = getChat(chatId);
   if (!chat) throw new Error("Chat not found");
@@ -234,6 +235,13 @@ export function transferChat(
     `Transferred from ${firstName(fromName)} to ${firstName(to.name)}.`,
     { author: actor.displayName, internal: true, from: "system" }
   );
+  if (note?.trim()) {
+    postChatMessage(chatId, note.trim(), {
+      author: actor.displayName,
+      internal: true,
+      from: "system",
+    });
+  }
   refreshAvailabilityLoads();
   return getChat(chatId)!;
 }
@@ -353,7 +361,9 @@ export function reopenChat(
     postChatMessage(chatId, body, {
       author: actor.displayName,
       from: "agent",
+      allowExpired: true,
     });
+    patchChat(chatId, { window_status: "active" });
   } else {
     postChatMessage(chatId, "Chat reopened.", {
       author: actor.displayName,

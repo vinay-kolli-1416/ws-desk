@@ -6,7 +6,7 @@ import {
   patchTicket,
   mergeTickets,
 } from "@/lib/store";
-import { canAccessTicket } from "@/lib/access";
+import { canAccessTicket, canEditTicket } from "@/lib/access";
 import { chatsForTicket } from "@/lib/linking";
 import { meaningfulPreview } from "@/lib/utils";
 import type { TicketPatch } from "@/lib/types";
@@ -42,6 +42,7 @@ export async function GET(
   return NextResponse.json({
     ticket,
     linked_chats: chats,
+    can_edit: canEditTicket(ticket, session),
     demoMode: true,
   });
 }
@@ -61,6 +62,15 @@ export async function PATCH(
   }
   if (!canAccessTicket(existing, session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!canEditTicket(existing, session)) {
+    return NextResponse.json(
+      {
+        error:
+          "Forbidden — read-only: not assigned to you or mentioned on this ticket.",
+      },
+      { status: 403 }
+    );
   }
   const body = await req.json();
   if (body.merge_into) {

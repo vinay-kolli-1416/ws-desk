@@ -1,7 +1,7 @@
 import type { SessionUser, Ticket, TicketMessage } from "./types";
-import { isLead } from "./roles";
 import { meaningfulPreview } from "./utils";
 import { cleanCustomerName } from "./names";
+import { canEditTicket } from "./access";
 
 export interface InboxRow {
   id: string;
@@ -22,10 +22,8 @@ export interface InboxRow {
   stage_name: string;
   stage_fold: boolean;
   tags: string[];
-}
-
-function ownsTicket(t: Ticket, s: SessionUser) {
-  return t.user_id === s.agentId;
+  mentioned_user_ids: number[];
+  can_edit: boolean;
 }
 
 function lastCustomerSpoke(messages: TicketMessage[]): boolean {
@@ -36,19 +34,12 @@ function lastCustomerSpoke(messages: TicketMessage[]): boolean {
   return visible.author_role === "customer";
 }
 
-/** Inbox = tickets only (email + WhatsApp-originated tickets). */
+/** Inbox = all tickets; scope filtering happens in the API. */
 export function buildTicketInbox(
   tickets: Ticket[],
   session: SessionUser
 ): InboxRow[] {
-  let list = tickets;
-  if (!isLead(session)) {
-    list = tickets.filter(
-      (t) => ownsTicket(t, session) || (!t.user_id && !t.stage_fold)
-    );
-  }
-
-  return list
+  return tickets
     .map((t) => {
       const channel: "email" | "whatsapp" =
         t.channel === "whatsapp" || Boolean(t.ws_whatsapp_channel_id)
@@ -81,6 +72,8 @@ export function buildTicketInbox(
         stage_name: t.stage_name,
         stage_fold: t.stage_fold,
         tags: t.tags,
+        mentioned_user_ids: t.mentioned_user_ids || [],
+        can_edit: canEditTicket(t, session),
       } satisfies InboxRow;
     })
     .sort(

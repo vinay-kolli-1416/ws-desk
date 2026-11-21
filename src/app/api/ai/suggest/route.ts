@@ -26,7 +26,11 @@ export async function POST(req: Request) {
   const suggestion = fillCanned(
     pick?.substitution ||
       `Hi ${ticket?.display_name || "there"}, thanks for reaching out to WaterScience. We're looking into this and will update you shortly.\n\n— ${session.displayName}`,
-    session.displayName
+    {
+      agentName: session.displayName,
+      customerName: ticket?.display_name || ticket?.partner_name,
+      ticketNumber: ticket?.ticket_ref || ticket?.id,
+    }
   );
 
   return NextResponse.json({
