@@ -77,6 +77,7 @@ export async function GET(
       is_system: Boolean(m.is_system_notice),
       email: ticket.masked_email || undefined,
       subject: ticket.clean_subject || ticket.name || undefined,
+      attachments: m.attachments || [],
     }))
     .sort(
       (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()

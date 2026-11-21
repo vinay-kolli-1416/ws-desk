@@ -133,6 +133,7 @@ type TimelineMsg = {
   is_system: boolean;
   email?: string;
   subject?: string;
+  attachments?: { name: string; size: number; mime?: string }[];
 };
 
 type Conversation = Row & {
@@ -1970,6 +1971,20 @@ function EmailMessageCard({
       <div className="mt-3 whitespace-pre-wrap text-[14px] leading-relaxed text-slate-800">
         {main || message.body}
       </div>
+      {message.attachments?.length ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {message.attachments.map((a) => (
+            <span
+              key={a.name + a.size}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] text-slate-600"
+              data-testid="message-attachment"
+            >
+              <PaperclipIcon />
+              {a.name}
+            </span>
+          ))}
+        </div>
+      ) : null}
       {quoted ? (
         <div className="mt-2">
           <button
