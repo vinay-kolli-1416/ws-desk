@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { cleanCustomerName } from "./names";
+import { extractMentionedUserIds } from "./mentions";
 import type {
   AgentAvailability,
   AgentRosterEntry,
@@ -453,27 +454,25 @@ function mergeDemoSessions(chats: WhatsAppChat[]): WhatsAppChat[] {
   return out;
 }
 
-function loadMentionMap(): Record<string, number[]> {
-  try {
-    const raw = JSON.parse(
-      fs.readFileSync(dataPath("ticket_mentions_snapshot.json"), "utf8")
-    );
-    return (raw.ticket_mentions || {}) as Record<string, number[]>;
-  } catch {
-    return {};
-  }
-}
-
-function applyMentionsToTickets(tickets: Ticket[]): Ticket[] {
-  const map = loadMentionMap();
-  if (!Object.keys(map).length) return tickets;
+/**
+ * Support Tickets membership must only ever come from a real "@Name" typed
+ * in an internal note — never an automatic system action (SLA escalation,
+ * auto-assignment, etc). So mentioned_user_ids is derived purely by scanning
+ * each ticket's actual note text, the same way a live note does it.
+ */
+function applyMentionsToTickets(
+  tickets: Ticket[],
+  users: MetaUser[]
+): Ticket[] {
   return tickets.map((t) => {
-    const fromSnap = map[String(t.id)];
-    if (!fromSnap?.length) return t;
-    const merged = [
-      ...new Set([...(t.mentioned_user_ids || []), ...fromSnap.map(Number)]),
-    ].filter((n) => Number.isFinite(n) && n > 0);
-    return { ...t, mentioned_user_ids: merged };
+    const ids = new Set<number>();
+    for (const m of t.messages || []) {
+      if (!m.internal) continue;
+      for (const id of extractMentionedUserIds(m.body || "", users)) {
+        ids.add(id);
+      }
+    }
+    return { ...t, mentioned_user_ids: [...ids] };
   });
 }
 
@@ -484,7 +483,8 @@ function loadBase() {
     (wa.chats as Record<string, unknown>[]).map(normalizeChat)
   );
   const tickets = applyMentionsToTickets(
-    (hd.tickets as Record<string, unknown>[]).map(normalizeTicket)
+    (hd.tickets as Record<string, unknown>[]).map(normalizeTicket),
+    hd.users as MetaUser[]
   );
   const consoleConfig: ConsoleConfig = {
     ...DEFAULT_CONSOLE_CONFIG,
