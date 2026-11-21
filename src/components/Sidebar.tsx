@@ -3,7 +3,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Inbox, LayoutDashboard, LogOut, Menu, X } from "lucide-react";
+import {
+  Inbox,
+  LayoutDashboard,
+  MessageCircle,
+  LogOut,
+  Menu,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { roleLabel, type UserRole } from "@/lib/roles";
@@ -30,10 +37,13 @@ function Nav({
       href: "/inbox",
       label: "Inbox",
       icon: Inbox,
-      active:
-        pathname.startsWith("/inbox") ||
-        pathname.startsWith("/tickets") ||
-        pathname.startsWith("/whatsapp"),
+      active: pathname.startsWith("/inbox") || pathname.startsWith("/tickets"),
+    },
+    {
+      href: "/whatsapp",
+      label: "WhatsApp",
+      icon: MessageCircle,
+      active: pathname.startsWith("/whatsapp"),
     },
     {
       href: "/dashboard",
@@ -118,16 +128,30 @@ export function Sidebar({
         <Nav displayName={displayName} role={role} />
       </div>
       <div className="flex items-center justify-between bg-[#003366] px-3 py-2 text-white md:hidden">
-        <Image src="/ws-logo-white.png" alt="WaterScience" width={120} height={16} className="h-4 w-auto" />
+        <Image
+          src="/ws-logo-white.png"
+          alt="WaterScience"
+          width={120}
+          height={16}
+          className="h-4 w-auto"
+        />
         <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Menu">
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
       {open ? (
         <div className="fixed inset-0 z-40 md:hidden">
-          <button className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} aria-label="Close" />
+          <button
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setOpen(false)}
+            aria-label="Close"
+          />
           <div className="absolute left-0 top-0 h-full">
-            <Nav displayName={displayName} role={role} onNavigate={() => setOpen(false)} />
+            <Nav
+              displayName={displayName}
+              role={role}
+              onNavigate={() => setOpen(false)}
+            />
           </div>
         </div>
       ) : null}

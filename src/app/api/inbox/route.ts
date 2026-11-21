@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { listTickets, listChats } from "@/lib/store";
-import { buildUnifiedInbox, filterInboxRows } from "@/lib/unified-inbox";
+import { listTickets } from "@/lib/store";
+import { buildTicketInbox, filterInboxRows } from "@/lib/unified-inbox";
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   }
   const url = new URL(req.url);
   const tab = url.searchParams.get("tab") || "needs_reply";
-  const all = buildUnifiedInbox(listTickets(), listChats(), session);
+  const all = buildTicketInbox(listTickets(), session);
   const items = filterInboxRows(all, tab, {
     q: url.searchParams.get("q") || undefined,
     team: url.searchParams.get("team") || undefined,

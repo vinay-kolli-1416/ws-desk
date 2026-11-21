@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Search,
   SlidersHorizontal,
@@ -33,19 +34,17 @@ type Row = {
   display_name: string;
   subject: string;
   preview: string;
-  channel: "email" | "whatsapp" | "both";
+  channel: "email" | "whatsapp";
   status: SimpleStatus;
   updated_at: string;
   alert: boolean;
-  primary_ticket_id: number | null;
-  primary_chat_id: number | null;
+  primary_ticket_id: number;
   ticket_ids: number[];
   chat_ids: number[];
   assignee: string | null;
   team_name: string | null;
   priority: number;
-  stage_name: string | null;
-  window_status: string | null;
+  stage_name: string;
   tags: string[];
 };
 
@@ -113,6 +112,8 @@ const TABS: { id: string; label: string }[] = [
 ];
 
 export function InboxApp() {
+  const searchParams = useSearchParams();
+  const deepTicket = searchParams.get("ticket");
   const [meta, setMeta] = useState<Meta | null>(null);
   const [tab, setTab] = useState("needs_reply");
   const [q, setQ] = useState("");
@@ -127,7 +128,9 @@ export function InboxApp() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [items, setItems] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    deepTicket ? `t-${deepTicket}` : null
+  );
   const [conv, setConv] = useState<Conversation | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -145,12 +148,14 @@ export function InboxApp() {
   const isLead = meta?.session?.role === "lead";
   const ticket = conv?.tickets?.[0] || null;
   const chat = conv?.chats?.[0] || null;
-  const windowExpired =
-    Boolean(chat) &&
-    (chat?.window_status === "expired" ||
-      chat?.chat_status === "missed" ||
-      chat?.chat_status === "closed");
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
+
+  useEffect(() => {
+    if (deepTicket) {
+      setSelectedId(`t-${deepTicket}`);
+      setTab("all");
+    }
+  }, [deepTicket]);
 
   useEffect(() => {
     fetch("/api/meta")
@@ -177,6 +182,7 @@ export function InboxApp() {
   }, [loadList]);
 
   useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) return;
     if (!selectedId && items.length) setSelectedId(items[0].id);
   }, [items, selectedId]);
 
@@ -282,37 +288,21 @@ export function InboxApp() {
   }
 
   async function send() {
-    if (!draft.trim()) return;
-    const isNote = composerMode === "note";
-    // WA-only free-text blocked when window expired
-    if (!isNote && chat && !ticket && windowExpired) {
-      setNotice("24-hour window closed — send a template instead.");
-      setShowTemplates(true);
-      return;
-    }
+    if (!draft.trim() || !ticket) return;
     setSending(true);
     try {
-      const preferWhatsApp =
-        !isNote &&
-        chat &&
-        chat.window_status === "active" &&
-        (conv?.channel === "whatsapp" || (!ticket && !!chat));
-
-      if (preferWhatsApp && chat) {
-        await chatAction({ body: draft, internal: false });
-      } else if (ticket) {
-        const res = await fetch(`/api/tickets/${ticket.id}/messages`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ body: draft, internal: isNote }),
-        });
-        const data = await res.json();
-        setNotice(data.notice || data.error || "");
-        await refresh();
-      } else if (chat) {
-        await chatAction({ body: draft, internal: isNote });
-      }
+      const res = await fetch(`/api/tickets/${ticket.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body: draft,
+          internal: composerMode === "note",
+        }),
+      });
+      const data = await res.json();
+      setNotice(data.notice || data.error || "");
       setDraft("");
+      await refresh();
     } finally {
       setSending(false);
     }
@@ -332,14 +322,11 @@ export function InboxApp() {
     }
   }
 
-  const linkedChip =
-    ticket && chat
+  const linkedChip = chat
+    ? `WA · ${chat.account_label}`
+    : ticket
       ? `#${ticket.ticket_ref}`
-      : chat?.link_candidates?.find((l) => !l.stage_fold)?.ticket_ref
-        ? `#${chat.link_candidates.find((l) => !l.stage_fold)!.ticket_ref}`
-        : ticket
-          ? `#${ticket.ticket_ref}`
-          : null;
+      : null;
 
   return (
     <div className="flex h-full min-h-0 bg-[#F7F9FC]" data-testid="inbox-app">
@@ -749,22 +736,6 @@ export function InboxApp() {
 
             {/* Composer */}
             <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
-              {windowExpired && composerMode === "reply" && chat ? (
-                <div
-                  className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
-                  data-testid="window-hint"
-                >
-                  <span>WhatsApp 24h window closed — send an approved template.</span>
-                  <button
-                    type="button"
-                    data-testid="open-templates"
-                    onClick={() => setShowTemplates(true)}
-                    className="rounded-lg bg-[#004E91] px-2.5 py-1 font-medium text-white"
-                  >
-                    Templates
-                  </button>
-                </div>
-              ) : null}
               <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
                 <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
                   <button
@@ -1022,49 +993,25 @@ export function InboxApp() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
           <div className="max-h-[80vh] w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-              <h3 className="font-semibold text-[#0f1c2e]">
-                {chat && windowExpired ? "WhatsApp templates" : "Templates"}
-              </h3>
+              <h3 className="font-semibold text-[#0f1c2e]">Templates</h3>
               <button type="button" onClick={() => setShowTemplates(false)}>
                 <X className="h-4 w-4 text-slate-400" />
               </button>
             </div>
             <div className="max-h-[60vh] overflow-y-auto p-2" data-testid="template-picker">
-              {chat && windowExpired
-                ? (meta?.wa_templates || [])
-                    .filter((t) => /utility|refund|feedback|apolog|order|install/i.test(t.name + t.body + t.category) || t.category === "utility")
-                    .map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        className="mb-1 w-full rounded-xl p-3 text-left hover:bg-slate-50"
-                        onClick={async () => {
-                          setShowTemplates(false);
-                          await chatAction({
-                            action: "send_template",
-                            template_id: t.id,
-                          });
-                        }}
-                      >
-                        <p className="text-sm font-medium">{t.name}</p>
-                        <p className="mt-1 line-clamp-2 text-[12px] text-slate-500">
-                          {t.body}
-                        </p>
-                      </button>
-                    ))
-                : (meta?.mail_templates || []).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className="mb-1 w-full rounded-xl p-3 text-left hover:bg-slate-50"
-                      onClick={() => {
-                        setDraft(t.body_text || t.subject);
-                        setShowTemplates(false);
-                      }}
-                    >
-                      <p className="text-sm font-medium">{t.name}</p>
-                    </button>
-                  ))}
+              {(meta?.mail_templates || []).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="mb-1 w-full rounded-xl p-3 text-left hover:bg-slate-50"
+                  onClick={() => {
+                    setDraft(t.body_text || t.subject);
+                    setShowTemplates(false);
+                  }}
+                >
+                  <p className="text-sm font-medium">{t.name}</p>
+                </button>
+              ))}
               {(meta?.canned_responses || []).slice(0, 12).map((c) => (
                 <button
                   key={c.id}
@@ -1149,13 +1096,6 @@ export function InboxApp() {
 function ChannelIcon({ channel }: { channel: string }) {
   if (channel === "whatsapp")
     return <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />;
-  if (channel === "both")
-    return (
-      <span className="flex items-center gap-0.5">
-        <Mail className="h-3 w-3 text-slate-400" />
-        <MessageCircle className="h-3 w-3 text-emerald-600" />
-      </span>
-    );
   return <Mail className="h-3.5 w-3.5 text-slate-400" />;
 }
 
