@@ -2031,6 +2031,8 @@ function historyKindLabel(kind: string) {
       return "Stage";
     case "assignee":
       return "Assignee";
+    case "mention":
+      return "Mention";
     case "priority":
       return "Priority";
     case "subject":

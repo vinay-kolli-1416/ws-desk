@@ -1,5 +1,6 @@
 import type { Ticket, TicketMessage, WhatsAppChat } from "./types";
 import { formatIst, priorityLabel } from "./utils";
+import { AGENT_ROSTER, LEAD_ACCOUNT, MANAGER_ACCOUNT } from "./users";
 
 export type ChatterKind =
   | "created"
@@ -8,6 +9,7 @@ export type ChatterKind =
   | "note"
   | "stage"
   | "assignee"
+  | "mention"
   | "priority"
   | "tag_add"
   | "tag_remove"
@@ -266,6 +268,92 @@ function fromSlaPolicies(ticket: Ticket): ChatterEvent[] {
   return out;
 }
 
+function resolveAgentName(id: number): string {
+  const roster = [
+    ...AGENT_ROSTER,
+    LEAD_ACCOUNT,
+    MANAGER_ACCOUNT,
+  ];
+  const found = roster.find((a) => a.agentId === id);
+  return found ? found.displayName : `Agent #${id}`;
+}
+
+/** Any @Name tokens already visible in a real note's text, so we don't double-report them. */
+function mentionedNamesInMessages(ticket: Ticket): Set<string> {
+  const names = new Set<string>();
+  for (const m of ticket.messages || []) {
+    if (!m.internal) continue;
+    const body = stripHtml(m.body || "");
+    for (const match of body.matchAll(/@([A-Za-z][A-Za-z .'-]{1,40})/g)) {
+      names.add(firstName(match[1]));
+    }
+  }
+  return names;
+}
+
+/**
+ * The app always writes a visible History row when a mention or an
+ * assignment happens live. Some seed/demo data carries a final
+ * `mentioned_user_ids` or assignee that isn't backed by any such row
+ * (e.g. baked straight into the snapshot). Surface those as explicit,
+ * clearly-labeled events instead of leaving them invisible.
+ */
+function backfillUnexplainedEvents(
+  ticket: Ticket,
+  explainedEvents: ChatterEvent[]
+): ChatterEvent[] {
+  const out: ChatterEvent[] = [];
+  const when = ticket.write_date || ticket.create_date || "";
+  if (!when) return out;
+
+  const explainedMentionNames = mentionedNamesInMessages(ticket);
+  const alreadyLoggedMention = (name: string) =>
+    explainedEvents.some(
+      (e) => e.kind === "mention" && firstName(e.meta?.new) === firstName(name)
+    );
+
+  for (const id of ticket.mentioned_user_ids || []) {
+    const name = resolveAgentName(id);
+    if (explainedMentionNames.has(firstName(name))) continue;
+    if (alreadyLoggedMention(name)) continue;
+    out.push({
+      id: `mention-backfill-${ticket.id}-${id}`,
+      date: when,
+      author: "System",
+      kind: "mention",
+      summary: `${name} added to Support Tickets (no note found — demo data)`,
+      source: "derived",
+      meta: { field: "mentioned_user_ids", new: name },
+    });
+  }
+
+  const lastAssigneeEvent = [...explainedEvents]
+    .filter((e) => e.kind === "assignee")
+    .sort((a, b) => tsMs(a.date) - tsMs(b.date))
+    .pop();
+  const currentAssignee =
+    typeof ticket.user_name === "string" ? ticket.user_name : "";
+  const trackedAssignee = lastAssigneeEvent?.meta?.new || "";
+  if (
+    currentAssignee &&
+    firstName(currentAssignee) !== firstName(trackedAssignee)
+  ) {
+    out.push({
+      id: `assignee-backfill-${ticket.id}`,
+      date: when,
+      author: "System",
+      kind: "assignee",
+      summary: trackedAssignee
+        ? `Reassigned: ${trackedAssignee} → ${currentAssignee} (exact time not recorded — demo data)`
+        : `Assigned to: ${currentAssignee} (not recorded — demo data)`,
+      source: "derived",
+      meta: { field: "user_id", old: trackedAssignee || undefined, new: currentAssignee },
+    });
+  }
+
+  return out;
+}
+
 function norm(s?: string) {
   return String(s || "")
     .toLowerCase()
@@ -384,7 +472,11 @@ export function buildTicketHistory(
     return true;
   });
 
-  return unique.sort((a, b) => tsMs(a.date) - tsMs(b.date));
+  const backfilled = backfillUnexplainedEvents(ticket, unique);
+
+  return [...unique, ...backfilled].sort(
+    (a, b) => tsMs(a.date) - tsMs(b.date)
+  );
 }
 
 export function trackingEvent(opts: {
