@@ -410,6 +410,7 @@ export function InboxApp() {
                 data-testid={`scope-${s.id}`}
                 onClick={() => {
                   setScope(s.id);
+                  setTab("all");
                   setSelectedId(null);
                 }}
                 className={cn(
