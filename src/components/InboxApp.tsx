@@ -186,6 +186,7 @@ export function InboxApp() {
   const [notice, setNotice] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(true);
   const [composerMode, setComposerMode] = useState<"reply" | "note">("reply");
+  const [composerExpanded, setComposerExpanded] = useState(false);
   const [draft, setDraft] = useState("");
   const [composeTo, setComposeTo] = useState("");
   const [composeCc, setComposeCc] = useState("");
@@ -279,6 +280,7 @@ export function InboxApp() {
   useEffect(() => {
     setThreadView("conversation");
     setComposerMode("reply");
+    setComposerExpanded(false);
     setDraft("");
     setComposeCc("");
     setAttachments([]);
@@ -420,6 +422,7 @@ export function InboxApp() {
       if (res.ok) {
         setDraft("");
         setAttachments([]);
+        setComposerExpanded(false);
       }
       await refresh();
     } finally {
@@ -438,6 +441,7 @@ export function InboxApp() {
     if (data.suggestion || data.body) {
       setDraft(data.suggestion || data.body);
       setComposerMode("reply");
+      setComposerExpanded(true);
     }
   }
 
@@ -1017,7 +1021,7 @@ export function InboxApp() {
               <div className="flex min-w-0 flex-1 flex-col">
                 <div
                   ref={timelineRef}
-                  className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8"
+                  className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8"
                   data-testid={
                     threadView === "history" ? "history-timeline" : "timeline"
                   }
@@ -1039,7 +1043,7 @@ export function InboxApp() {
                     </div>
                   ) : (
                     <div
-                      className="mx-auto flex max-w-2xl flex-col gap-3"
+                      className="mx-auto flex max-w-2xl flex-col gap-4"
                       data-testid="email-thread"
                     >
                       {(conv.chats || []).map((c) => (
@@ -1098,6 +1102,21 @@ export function InboxApp() {
                     data-testid="composer-readonly"
                   >
                     Composer disabled — read-only ticket
+                  </div>
+                ) : !composerExpanded ? (
+                  <div
+                    className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6"
+                    data-testid="email-composer-collapsed"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setComposerExpanded(true)}
+                      data-testid="composer-expand"
+                      className="mx-auto flex w-full max-w-2xl items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-[14px] text-slate-400 shadow-sm transition hover:border-slate-300"
+                    >
+                      <Send className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                      Write your reply… type :wsrefund or /wsrefund
+                    </button>
                   </div>
                 ) : (
                   <div
@@ -1181,6 +1200,15 @@ export function InboxApp() {
                           >
                             <Sparkles className="h-3.5 w-3.5" />
                           </IconBtn>
+                          {!draft.trim() && !attachments.length ? (
+                            <IconBtn
+                              title="Minimize"
+                              onClick={() => setComposerExpanded(false)}
+                              testId="composer-collapse"
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </IconBtn>
+                          ) : null}
                         </div>
                       </div>
                       {composerMode === "reply" ? (
@@ -1232,6 +1260,7 @@ export function InboxApp() {
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
                         data-testid="composer-input"
+                        autoFocus
                         rows={4}
                         placeholder={
                           composerMode === "note"
@@ -1904,7 +1933,7 @@ function EmailMessageCard({
       data-testid="timeline-message"
       data-email-kind={isAgent ? "out" : "in"}
       className={cn(
-        "rounded-xl border bg-white px-4 py-3 shadow-sm",
+        "rounded-xl border bg-white px-5 py-4 shadow-sm",
         isAgent
           ? "border-l-[3px] border-l-[#004E91] border-slate-200"
           : "border-slate-200"
