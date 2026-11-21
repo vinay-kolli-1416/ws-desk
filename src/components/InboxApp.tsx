@@ -103,6 +103,16 @@ type ChatDetail = {
   ws_known_product?: string;
 };
 
+type HistoryEvent = {
+  id: string;
+  date: string;
+  author: string;
+  kind: string;
+  summary: string;
+  body?: string;
+  meta?: { field?: string; old?: string; new?: string };
+};
+
 type Conversation = Row & {
   can_edit?: boolean;
   timeline: {
@@ -116,6 +126,7 @@ type Conversation = Row & {
     is_system: boolean;
     delivery?: string;
   }[];
+  history?: HistoryEvent[];
   tickets: TicketDetail[];
   chats: ChatDetail[];
 };
@@ -145,7 +156,10 @@ export function InboxApp() {
     channel: "",
   });
   const [filterOpen, setFilterOpen] = useState(false);
-  const [closedOpen, setClosedOpen] = useState(false);
+  const [stageMenuOpen, setStageMenuOpen] = useState(false);
+  const [threadView, setThreadView] = useState<"conversation" | "history">(
+    "conversation"
+  );
   const [items, setItems] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [openStages, setOpenStages] = useState<string[]>([]);
@@ -171,7 +185,7 @@ export function InboxApp() {
   const [waPreview, setWaPreview] = useState<ChatDetail | null>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
-  const closedRef = useRef<HTMLDivElement>(null);
+  const stageMenuRef = useRef<HTMLDivElement>(null);
 
   const isLead =
     meta?.session?.role === "lead" || meta?.session?.role === "manager";
@@ -244,10 +258,14 @@ export function InboxApp() {
   }, [loadDetail]);
 
   useEffect(() => {
+    setThreadView("conversation");
+  }, [selectedId]);
+
+  useEffect(() => {
     if (timelineRef.current) {
       timelineRef.current.scrollTop = timelineRef.current.scrollHeight;
     }
-  }, [conv?.id, conv?.timeline?.length, showSystem]);
+  }, [conv?.id, conv?.timeline?.length, conv?.history?.length, showSystem, threadView]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -261,7 +279,7 @@ export function InboxApp() {
         setShowTemplates(false);
         setMenuOpen(false);
         setTagPickerOpen(false);
-        setClosedOpen(false);
+        setStageMenuOpen(false);
         setWaPreview(null);
       }
     }
@@ -269,8 +287,11 @@ export function InboxApp() {
       if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
         setFilterOpen(false);
       }
-      if (closedRef.current && !closedRef.current.contains(e.target as Node)) {
-        setClosedOpen(false);
+      if (
+        stageMenuRef.current &&
+        !stageMenuRef.current.contains(e.target as Node)
+      ) {
+        setStageMenuOpen(false);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -383,8 +404,16 @@ export function InboxApp() {
   }
 
   const relatedTickets = (conv?.tickets || []).filter((t) => t.related);
-  const isClosedTab =
-    tab === "closed" || closedStages.some((s) => s.name === tab);
+  const history = conv?.history || [];
+
+  const stageFilterLabel = (() => {
+    if (tab === "open") return `Open (${counts.open ?? 0})`;
+    if (tab === "closed") return `Closed (${counts.closed ?? 0})`;
+    if (tab === "all") return `All (${counts.all ?? 0})`;
+    const closedHit = closedStages.find((s) => s.name === tab);
+    if (closedHit) return `${tab} (${closedHit.count})`;
+    return `${tab} (${counts[tab] ?? 0})`;
+  })();
 
   const cannedItems: CannedItem[] = meta?.canned_responses || [];
   const cannedCtx = {
@@ -420,7 +449,7 @@ export function InboxApp() {
       >
         <div className="shrink-0 space-y-3 border-b border-slate-100 px-4 py-3">
           <div
-            className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+            className="flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-0.5"
             data-testid="ticket-scope-tabs"
           >
             {(
@@ -566,109 +595,79 @@ export function InboxApp() {
             </button>
           </div>
 
-          <div
-            className="flex gap-1 overflow-x-auto pb-0.5"
-            data-testid="stage-tabs"
-          >
+          <div className="relative" ref={stageMenuRef} data-testid="stage-filter">
             <button
               type="button"
-              data-testid="tab-open"
-              onClick={() => setTab("open")}
-              className={cn(
-                "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
-                tab === "open"
-                  ? "bg-[#004E91] text-white shadow-sm"
-                  : "text-slate-500 hover:bg-slate-100"
-              )}
+              data-testid="stage-filter-button"
+              onClick={() => setStageMenuOpen((v) => !v)}
+              className="inline-flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-[13px] font-medium text-slate-700 shadow-sm hover:border-[#004E91]/30"
             >
-              Open
-              {counts.open != null ? (
-                <span className="ml-1.5 opacity-70">{counts.open}</span>
-              ) : null}
+              <span>
+                <span className="text-slate-400">Stage:</span>{" "}
+                {stageFilterLabel}
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
             </button>
-            {openStages.map((name) => (
-              <button
-                key={name}
-                type="button"
-                data-testid={`tab-${name.replace(/\s+/g, "-").toLowerCase()}`}
-                onClick={() => setTab(name)}
-                className={cn(
-                  "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
-                  tab === name
-                    ? "bg-[#004E91] text-white shadow-sm"
-                    : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                )}
+            {stageMenuOpen ? (
+              <div
+                className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                data-testid="stage-filter-menu"
               >
-                {name}
-                {counts[name] != null ? (
-                  <span className="ml-1.5 opacity-70">{counts[name]}</span>
-                ) : null}
-              </button>
-            ))}
-            <div className="relative" ref={closedRef}>
-              <button
-                type="button"
-                data-testid="tab-closed"
-                onClick={() => setClosedOpen((v) => !v)}
-                className={cn(
-                  "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
-                  isClosedTab
-                    ? "bg-[#004E91] text-white shadow-sm"
-                    : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                )}
-              >
-                Closed
-                {counts.closed != null ? (
-                  <span className="ml-1.5 opacity-70">{counts.closed}</span>
-                ) : null}
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
-              {closedOpen ? (
-                <div className="absolute left-0 z-30 mt-1 min-w-[200px] rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-                  <button
-                    type="button"
-                    className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                <StageMenuItem
+                  active={tab === "open"}
+                  label={`Open (${counts.open ?? 0})`}
+                  testId="tab-open"
+                  onClick={() => {
+                    setTab("open");
+                    setStageMenuOpen(false);
+                  }}
+                />
+                {openStages.map((name) => (
+                  <StageMenuItem
+                    key={name}
+                    active={tab === name}
+                    label={`${name} (${counts[name] ?? 0})`}
+                    testId={`tab-${name.replace(/\s+/g, "-").toLowerCase()}`}
                     onClick={() => {
-                      setTab("closed");
-                      setClosedOpen(false);
+                      setTab(name);
+                      setStageMenuOpen(false);
                     }}
-                  >
-                    All closed
-                    <span className="ml-2 text-slate-400">{counts.closed ?? 0}</span>
-                  </button>
-                  {closedStages.map((s) => (
-                    <button
-                      key={s.name}
-                      type="button"
-                      className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                      onClick={() => {
-                        setTab(s.name);
-                        setClosedOpen(false);
-                      }}
-                    >
-                      {s.name}
-                      <span className="ml-2 text-slate-400">{s.count}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              data-testid="tab-all"
-              onClick={() => setTab("all")}
-              className={cn(
-                "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
-                tab === "all"
-                  ? "bg-[#004E91] text-white shadow-sm"
-                  : "text-slate-500 hover:bg-slate-100"
-              )}
-            >
-              All
-              {counts.all != null ? (
-                <span className="ml-1.5 opacity-70">{counts.all}</span>
-              ) : null}
-            </button>
+                  />
+                ))}
+                <div className="my-1 border-t border-slate-100" />
+                <StageMenuItem
+                  active={tab === "closed"}
+                  label={`Closed (${counts.closed ?? 0})`}
+                  testId="tab-closed"
+                  onClick={() => {
+                    setTab("closed");
+                    setStageMenuOpen(false);
+                  }}
+                />
+                {closedStages.map((s) => (
+                  <StageMenuItem
+                    key={s.name}
+                    active={tab === s.name}
+                    label={`${s.name} (${s.count})`}
+                    testId={`tab-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
+                    onClick={() => {
+                      setTab(s.name);
+                      setStageMenuOpen(false);
+                    }}
+                  />
+                ))}
+                <div className="my-1 border-t border-slate-100" />
+                <StageMenuItem
+                  active={tab === "all"}
+                  label={`All (${counts.all ?? 0})`}
+                  testId="tab-all"
+                  onClick={() => {
+                    setTab("all");
+                    setStageMenuOpen(false);
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -833,6 +832,41 @@ export function InboxApp() {
                   </>
                 )}
 
+                <div
+                  className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5"
+                  data-testid="thread-view-tabs"
+                >
+                  <button
+                    type="button"
+                    data-testid="view-conversation"
+                    onClick={() => setThreadView("conversation")}
+                    className={cn(
+                      "rounded-[10px] px-2.5 py-1 text-[12px] font-medium",
+                      threadView === "conversation"
+                        ? "bg-white text-[#004E91] shadow-sm"
+                        : "text-slate-500"
+                    )}
+                  >
+                    Conversation
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="view-history"
+                    onClick={() => setThreadView("history")}
+                    className={cn(
+                      "rounded-[10px] px-2.5 py-1 text-[12px] font-medium",
+                      threadView === "history"
+                        ? "bg-white text-[#004E91] shadow-sm"
+                        : "text-slate-500"
+                    )}
+                  >
+                    History
+                    {history.length ? (
+                      <span className="ml-1 opacity-70">{history.length}</span>
+                    ) : null}
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   data-testid="details-toggle"
@@ -946,64 +980,87 @@ export function InboxApp() {
                 <div
                   ref={timelineRef}
                   className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8"
-                  data-testid="timeline"
+                  data-testid={
+                    threadView === "history" ? "history-timeline" : "timeline"
+                  }
                 >
-                  <div className="mx-auto flex max-w-2xl flex-col gap-3">
-                    {timeline.length === 0 ? (
-                      <p
-                        className="py-12 text-center text-[13px] text-slate-400"
-                        data-testid="timeline-empty"
-                      >
-                        No messages on this ticket yet
-                      </p>
-                    ) : null}
-                    {timeline.map((m) => {
-                      if (m.is_system) {
+                  {threadView === "history" ? (
+                    <div
+                      className="mx-auto flex max-w-2xl flex-col gap-0"
+                      data-testid="history-list"
+                    >
+                      {history.length === 0 ? (
+                        <p className="py-12 text-center text-[13px] text-slate-400">
+                          No history yet
+                        </p>
+                      ) : (
+                        history.map((ev) => (
+                          <HistoryRow key={ev.id} event={ev} />
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mx-auto flex max-w-2xl flex-col gap-3">
+                      {timeline.length === 0 ? (
+                        <p
+                          className="py-12 text-center text-[13px] text-slate-400"
+                          data-testid="timeline-empty"
+                        >
+                          No messages on this ticket yet
+                        </p>
+                      ) : null}
+                      {timeline.map((m) => {
+                        if (m.is_system) {
+                          return (
+                            <div
+                              key={m.id}
+                              className="text-center text-[11px] text-slate-400"
+                            >
+                              {m.body.slice(0, 100)}
+                            </div>
+                          );
+                        }
+                        const mine = m.role !== "customer";
                         return (
                           <div
                             key={m.id}
-                            className="text-center text-[11px] text-slate-400"
+                            data-testid="timeline-message"
+                            className={cn(
+                              "max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm",
+                              m.internal
+                                ? "self-end border border-amber-100 bg-[#FFFBEB] text-amber-950"
+                                : mine
+                                  ? m.channel === "whatsapp"
+                                    ? "self-end bg-[#DCF8C6] text-slate-800"
+                                    : "self-end bg-[#EFF6FF] text-slate-800"
+                                  : "self-start border border-slate-200/80 bg-white text-slate-800"
+                            )}
                           >
-                            {m.body.slice(0, 100)}
+                            <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                              {m.internal ? (
+                                <Lock className="h-3 w-3" />
+                              ) : null}
+                              <span className="font-medium">{m.author}</span>
+                              {m.channel === "whatsapp" ? (
+                                <MessageCircle className="h-3 w-3 opacity-60" />
+                              ) : m.channel === "email" ? (
+                                <Mail className="h-3 w-3 opacity-60" />
+                              ) : null}
+                              <span className="ml-auto">
+                                {relativeTime(m.date)}
+                              </span>
+                              {mine && m.delivery ? (
+                                <span className="text-sky-500">
+                                  {deliveryTicks(m.delivery)}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="whitespace-pre-wrap">{m.body}</div>
                           </div>
                         );
-                      }
-                      const mine = m.role !== "customer";
-                      return (
-                        <div
-                          key={m.id}
-                          data-testid="timeline-message"
-                          className={cn(
-                            "max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm",
-                            m.internal
-                              ? "self-end border border-amber-100 bg-[#FFFBEB] text-amber-950"
-                              : mine
-                                ? m.channel === "whatsapp"
-                                  ? "self-end bg-[#DCF8C6] text-slate-800"
-                                  : "self-end bg-[#EFF6FF] text-slate-800"
-                                : "self-start border border-slate-200/80 bg-white text-slate-800"
-                          )}
-                        >
-                          <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                            {m.internal ? <Lock className="h-3 w-3" /> : null}
-                            <span className="font-medium">{m.author}</span>
-                            {m.channel === "whatsapp" ? (
-                              <MessageCircle className="h-3 w-3 opacity-60" />
-                            ) : m.channel === "email" ? (
-                              <Mail className="h-3 w-3 opacity-60" />
-                            ) : null}
-                            <span className="ml-auto">{relativeTime(m.date)}</span>
-                            {mine && m.delivery ? (
-                              <span className="text-sky-500">
-                                {deliveryTicks(m.delivery)}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div className="whitespace-pre-wrap">{m.body}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {notice ? (
@@ -1585,6 +1642,111 @@ function ChannelIcon({ channel }: { channel: string }) {
   if (channel === "whatsapp")
     return <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />;
   return <Mail className="h-3.5 w-3.5 text-slate-400" />;
+}
+
+function StageMenuItem({
+  label,
+  active,
+  onClick,
+  testId,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center justify-between px-3 py-2 text-left text-[13px]",
+        active
+          ? "bg-[#EFF6FF] font-medium text-[#004E91]"
+          : "text-slate-700 hover:bg-slate-50"
+      )}
+    >
+      {label}
+    </button>
+  );
+}
+
+function historyKindLabel(kind: string) {
+  switch (kind) {
+    case "email_in":
+      return "Email in";
+    case "email_out":
+      return "Email out";
+    case "note":
+      return "Note";
+    case "stage":
+      return "Stage";
+    case "assignee":
+      return "Assignee";
+    case "priority":
+      return "Priority";
+    case "tag_add":
+    case "tag_remove":
+      return "Tag";
+    case "sla":
+      return "SLA";
+    case "merge":
+      return "Merge";
+    case "whatsapp":
+      return "WhatsApp";
+    case "created":
+      return "Created";
+    default:
+      return "Activity";
+  }
+}
+
+function HistoryRow({ event }: { event: HistoryEvent }) {
+  const [open, setOpen] = useState(false);
+  const hasBody = Boolean(event.body && event.body.trim());
+  return (
+    <div
+      className="border-b border-slate-100 py-3"
+      data-testid={`history-row-${event.kind}`}
+      data-history-kind={event.kind}
+    >
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+          {historyKindLabel(event.kind)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium text-[#0f1c2e]">
+            {event.summary}
+          </p>
+          {event.meta?.old != null && event.meta?.new != null ? (
+            <p className="mt-0.5 text-[12px] text-slate-500">
+              <span className="line-through opacity-70">{event.meta.old}</span>
+              <span className="mx-1.5 text-slate-300">→</span>
+              <span>{event.meta.new}</span>
+            </p>
+          ) : null}
+          <p className="mt-1 text-[11px] text-slate-400">
+            {event.author} · {formatIst(event.date)}
+          </p>
+          {hasBody ? (
+            <button
+              type="button"
+              className="mt-1 text-[12px] font-medium text-[#004E91]"
+              onClick={() => setOpen((v) => !v)}
+            >
+              {open ? "Hide details" : "Show details"}
+            </button>
+          ) : null}
+          {open && hasBody ? (
+            <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 px-3 py-2 text-[12px] text-slate-700">
+              {event.body}
+            </pre>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function FieldReadout({ label, value }: { label: string; value: string }) {

@@ -20,12 +20,18 @@ import type {
   WhatsAppChat,
   WhatsAppMessage,
 } from "./types";
+import {
+  diffTicketTracking,
+  trackingEvent,
+  type ChatterEvent,
+} from "./chatter";
 
 interface DemoOverrides {
   tickets: Record<string, Partial<Ticket>>;
   chats: Record<string, Partial<WhatsAppChat>>;
   ticketMessages: Record<string, TicketMessage[]>;
   chatMessages: Record<string, WhatsAppMessage[]>;
+  ticketHistory: Record<string, ChatterEvent[]>;
   createdTickets: Ticket[];
   createdChats: WhatsAppChat[];
   deletedTicketIds: number[];
@@ -48,12 +54,23 @@ function emptyOverrides(): DemoOverrides {
     chats: {},
     ticketMessages: {},
     chatMessages: {},
+    ticketHistory: {},
     createdTickets: [],
     createdChats: [],
     deletedTicketIds: [],
     cannedResponses: [],
     deletedCannedIds: [],
   };
+}
+
+function appendHistory(o: DemoOverrides, ticketId: number, events: ChatterEvent[]) {
+  if (!events.length) return;
+  const key = String(ticketId);
+  o.ticketHistory[key] = [...(o.ticketHistory[key] || []), ...events];
+}
+
+export function getTicketHistoryEvents(ticketId: number): ChatterEvent[] {
+  return readOverrides().ticketHistory[String(ticketId)] || [];
 }
 
 function readOverrides(): DemoOverrides {
@@ -620,12 +637,19 @@ export function getMeta() {
   };
 }
 
-export function patchTicket(id: number, patch: TicketPatch): Ticket {
+export function patchTicket(
+  id: number,
+  patch: TicketPatch,
+  opts?: { author?: string }
+): Ticket {
   const existing = getTicket(id);
   if (!existing) throw new Error("Ticket not found");
   const o = readOverrides();
   const stages = getStore().stages;
-  let next: Partial<Ticket> = { ...patch, write_date: new Date().toISOString().replace("T", " ").slice(0, 19) };
+  let next: Partial<Ticket> = {
+    ...patch,
+    write_date: new Date().toISOString().replace("T", " ").slice(0, 19),
+  };
   if (patch.stage_name || patch.stage_id) {
     const stage =
       stages.find((s) => s.id === patch.stage_id) ||
@@ -638,6 +662,12 @@ export function patchTicket(id: number, patch: TicketPatch): Ticket {
     }
   }
   o.tickets[String(id)] = { ...(o.tickets[String(id)] || {}), ...next };
+  const after = { ...existing, ...o.tickets[String(id)] } as Ticket;
+  appendHistory(
+    o,
+    id,
+    diffTicketTracking(existing, after, opts?.author || "Agent")
+  );
   writeOverrides(o);
   invalidateStore();
   return getTicket(id)!;
@@ -849,17 +879,22 @@ export function createTicket(input: {
   return ticket;
 }
 
-export function mergeTickets(sourceId: number, targetId: number): Ticket {
+export function mergeTickets(
+  sourceId: number,
+  targetId: number,
+  opts?: { author?: string }
+): Ticket {
   const source = getTicket(sourceId);
   const target = getTicket(targetId);
   if (!source || !target) throw new Error("Ticket not found");
   if (source.id === target.id) throw new Error("Cannot merge into itself");
   const o = readOverrides();
   const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+  const author = opts?.author || "System";
   const notice: TicketMessage = {
     id: Date.now(),
     date: now,
-    author: "System",
+    author,
     author_role: "system",
     internal: true,
     is_system_notice: true,
@@ -874,7 +909,10 @@ export function mergeTickets(sourceId: number, targetId: number): Ticket {
     ...(o.tickets[String(targetId)] || {}),
     write_date: now,
     linked_chat_ids: [
-      ...new Set([...(target.linked_chat_ids || []), ...(source.linked_chat_ids || [])]),
+      ...new Set([
+        ...(target.linked_chat_ids || []),
+        ...(source.linked_chat_ids || []),
+      ]),
     ],
   };
   const mergedStage = getStore().stages.find((s) => s.name === "Merged");
@@ -887,6 +925,30 @@ export function mergeTickets(sourceId: number, targetId: number): Ticket {
     write_date: now,
     close_date: now,
   };
+  appendHistory(o, targetId, [
+    trackingEvent({
+      ticketId: targetId,
+      author,
+      kind: "merge",
+      summary: `Merged ticket #${source.ticket_ref} into #${target.ticket_ref}`,
+      old: String(source.ticket_ref),
+      new: String(target.ticket_ref),
+      field: "merge",
+      date: now,
+    }),
+  ]);
+  appendHistory(o, sourceId, [
+    trackingEvent({
+      ticketId: sourceId,
+      author,
+      kind: "merge",
+      summary: `Merged into #${target.ticket_ref}`,
+      old: source.stage_name,
+      new: "Merged",
+      field: "stage_id",
+      date: now,
+    }),
+  ]);
   writeOverrides(o);
   invalidateStore();
   return getTicket(targetId)!;

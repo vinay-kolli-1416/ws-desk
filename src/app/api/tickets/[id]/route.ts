@@ -73,8 +73,11 @@ export async function PATCH(
     );
   }
   const body = await req.json();
+  const actor = session.displayName || session.username || "Agent";
   if (body.merge_into) {
-    const merged = mergeTickets(Number(id), Number(body.merge_into));
+    const merged = mergeTickets(Number(id), Number(body.merge_into), {
+      author: actor,
+    });
     return NextResponse.json({
       ticket: merged,
       demoMode: true,
@@ -82,7 +85,7 @@ export async function PATCH(
     });
   }
   const patch = body as TicketPatch;
-  const ticket = patchTicket(Number(id), patch);
+  const ticket = patchTicket(Number(id), patch, { author: actor });
   return NextResponse.json({
     ticket,
     demoMode: true,

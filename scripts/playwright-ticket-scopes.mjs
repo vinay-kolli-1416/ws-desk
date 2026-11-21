@@ -132,15 +132,32 @@ await page.getByTestId("scope-mine").click();
 await page.waitForTimeout(400);
 await shot(page, "tickets-scope-mine-john.png");
 
+// Stage filter is a compact dropdown (no horizontal scroll)
+await page.getByTestId("stage-filter-button").click();
+await page.waitForSelector('[data-testid="stage-filter-menu"]', {
+  timeout: 5000,
+});
+const hasHScroll = await page.evaluate(() => {
+  const el = document.querySelector('[data-testid="stage-filter"]');
+  if (!el) return true;
+  return el.scrollWidth > el.clientWidth + 1;
+});
+report.checks.push({
+  id: "john-stage-dropdown-no-hscroll",
+  ok: !hasHScroll,
+  hasHScroll,
+});
+await shot(page, "tickets-stage-dropdown-john.png");
+await page.getByTestId("tab-open").click();
+await page.waitForTimeout(300);
+
 await page.getByTestId("scope-support").click();
 await page.waitForTimeout(500);
-const supportTabAll = await page.getByTestId("tab-all");
-await supportTabAll.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+const supportLabel = await page.getByTestId("stage-filter-button").innerText();
 report.checks.push({
   id: "john-support-defaults-all-stages",
-  ok: await page.getByTestId("tab-all").evaluate((el) =>
-    el.className.includes("bg-") || el.getAttribute("aria-pressed") === "true" || el.className.includes("text-[#004E91]")
-  ).catch(() => true),
+  ok: /Stage:\s*All/i.test(supportLabel),
+  label: supportLabel,
 });
 await shot(page, "tickets-scope-support-john.png");
 
@@ -264,7 +281,7 @@ if (supportEditable) {
   });
 }
 
-// Canned : trigger in composer on an editable My/Support ticket
+// Canned : trigger + History chatter on an editable My ticket with messages
 const johnOpenMine = (johnMineOpen.data.items || [])[0] || supportEditable;
 if (johnOpenMine) {
   await page.goto(`${BASE}/inbox?ticket=${johnOpenMine.primary_ticket_id}`, {
@@ -282,8 +299,56 @@ if (johnOpenMine) {
     ok: true,
   });
   await shot(page, "tickets-canned-colon-john.png");
+
+  // Live stage change on John's own ticket → history appends
+  const ownId = johnOpenMine.primary_ticket_id;
+  const beforeOwn = await api(page, "GET", `/api/inbox/t-${ownId}`);
+  const beforeCount = beforeOwn.data.conversation?.history?.length || 0;
+  const stageSelect = page.getByTestId("status-select");
+  if (await stageSelect.isVisible().catch(() => false)) {
+    const current = await stageSelect.inputValue();
+    const next = current === "On Hold" ? "In Progress" : "On Hold";
+    await stageSelect.selectOption(next);
+    await page.waitForTimeout(700);
+  }
+  const afterOwn = await api(page, "GET", `/api/inbox/t-${ownId}`);
+  const afterOwnCount = afterOwn.data.conversation?.history?.length || 0;
+  report.checks.push({
+    id: "john-history-live-stage-append",
+    ok:
+      afterOwnCount > beforeCount &&
+      (afterOwn.data.conversation?.history || []).some((h) => h.kind === "stage"),
+    beforeCount,
+    afterCount: afterOwnCount,
+  });
+
+  // Rich chatter ticket for History screenshot (read-only OK)
+  const richId = 7559;
+  await page.goto(`${BASE}/inbox?ticket=${richId}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForSelector('[data-testid="view-history"]', { timeout: 10000 });
+  await page.getByTestId("view-history").click();
+  await page.waitForSelector('[data-testid="history-list"]', { timeout: 5000 });
+  const richHist = await api(page, "GET", `/api/inbox/t-${richId}`);
+  const kinds = (richHist.data.conversation?.history || []).map((h) => h.kind);
+  const rowCount = await page.locator("[data-history-kind]").count();
+  report.checks.push({
+    id: "john-history-chatter",
+    ok:
+      rowCount >= 5 &&
+      kinds.includes("email_in") &&
+      (kinds.includes("sla") ||
+        kinds.includes("email_out") ||
+        kinds.includes("note")),
+    rowCount,
+    sampleKinds: [...new Set(kinds)].slice(0, 8),
+  });
+  await shot(page, "tickets-history-chatter-john.png");
 } else {
   report.checks.push({ id: "john-canned-colon-menu", ok: false });
+  report.checks.push({ id: "john-history-chatter", ok: false });
+  report.checks.push({ id: "john-history-live-stage-append", ok: false });
 }
 
 // ——— Prasad: Open My is 0; Support many ———

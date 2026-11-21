@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { listTickets, listChats, getTicket } from "@/lib/store";
+import {
+  listTickets,
+  listChats,
+  getTicket,
+  getTicketHistoryEvents,
+} from "@/lib/store";
 import { buildTicketInbox } from "@/lib/unified-inbox";
 import {
   canAccessTicket,
@@ -14,6 +19,7 @@ import {
 } from "@/lib/linking";
 import { meaningfulPreview } from "@/lib/utils";
 import { groupLinkedChats, linkedChatLabel } from "@/lib/wa-conversations";
+import { buildTicketHistory } from "@/lib/chatter";
 
 export async function GET(
   _req: Request,
@@ -105,10 +111,17 @@ export async function GET(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
 
+  const history = buildTicketHistory(
+    ticket,
+    rawChats,
+    getTicketHistoryEvents(ticket.id)
+  );
+
   return NextResponse.json({
     conversation: {
       ...displayRow,
       can_edit: canEdit,
+      history,
       tickets: [
         {
           id: ticket.id,

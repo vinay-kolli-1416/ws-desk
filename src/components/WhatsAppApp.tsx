@@ -12,6 +12,7 @@ import {
   Mail,
   Users,
   Settings,
+  ChevronDown,
 } from "lucide-react";
 import {
   cn,
@@ -180,8 +181,10 @@ export function WhatsAppApp() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [feedbackNotes, setFeedbackNotes] = useState("");
+  const [queueMenuOpen, setQueueMenuOpen] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const queueMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch("/api/meta")
@@ -284,6 +287,19 @@ export function WhatsAppApp() {
       timelineRef.current.scrollTop = timelineRef.current.scrollHeight;
     }
   }, [chat?.id, chat?.messages?.length]);
+
+  useEffect(() => {
+    function onDoc(e: MouseEvent) {
+      if (
+        queueMenuRef.current &&
+        !queueMenuRef.current.contains(e.target as Node)
+      ) {
+        setQueueMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, []);
 
   const windowClosed = chat?.window_status === "expired";
   const chatClosed =
@@ -521,36 +537,62 @@ export function WhatsAppApp() {
             ))}
           </div>
 
-          <div
-            className="flex gap-1 overflow-x-auto pb-0.5"
-            data-testid="wa-tabs"
-          >
-            {queueTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                data-testid={`wa-tab-${t.id}`}
-                onClick={() => {
-                  setQueue(t.id);
-                  if (t.id === "agents") setSelectedId(null);
-                }}
-                className={cn(
-                  "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
-                  queue === t.id
-                    ? "bg-[#004E91] text-white shadow-sm"
-                    : "text-slate-500 hover:bg-slate-100"
-                )}
-              >
-                {t.label}
-                {t.id !== "agents" ? (
-                  <span className="ml-1.5 opacity-70">
-                    {counts[t.id] ?? 0}
+          <div className="relative" ref={queueMenuRef} data-testid="wa-tabs">
+            <button
+              type="button"
+              data-testid="wa-queue-filter"
+              onClick={() => setQueueMenuOpen((v) => !v)}
+              className="inline-flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-[13px] font-medium text-slate-700 shadow-sm"
+            >
+              <span>
+                <span className="text-slate-400">Queue:</span>{" "}
+                {queueTabs.find((t) => t.id === queue)?.label || queue}
+                {queue !== "agents" ? (
+                  <span className="text-slate-400">
+                    {" "}
+                    ({counts[queue] ?? 0})
                   </span>
-                ) : (
-                  <Users className="ml-1.5 inline h-3 w-3 opacity-80" />
-                )}
-              </button>
-            ))}
+                ) : null}
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+            {queueMenuOpen ? (
+              <div
+                className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                data-testid="wa-queue-menu"
+              >
+                {queueTabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    data-testid={`wa-tab-${t.id}`}
+                    onClick={() => {
+                      setQueue(t.id);
+                      if (t.id === "agents") setSelectedId(null);
+                      setQueueMenuOpen(false);
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between px-3 py-2 text-left text-[13px]",
+                      queue === t.id
+                        ? "bg-[#EFF6FF] font-medium text-[#004E91]"
+                        : "text-slate-700 hover:bg-slate-50"
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {t.label}
+                      {t.id === "agents" ? (
+                        <Users className="h-3 w-3 opacity-70" />
+                      ) : null}
+                    </span>
+                    {t.id !== "agents" ? (
+                      <span className="text-slate-400">
+                        {counts[t.id] ?? 0}
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
 
