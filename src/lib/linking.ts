@@ -139,10 +139,12 @@ export function computeChatTicketLinks(
     if (ta !== tb) return ta - tb;
     return Number(b.ticket_ref) - Number(a.ticket_ref);
   });
-  return list.map((c) => ({
-    ...c,
-    reasons: (c.reasons || []).map(reasonLabel),
-  }));
+  return list.map((c) => {
+    const labeled = (c.reasons || []).map(reasonLabel);
+    // Dedupe display labels (e.g. customer_key + phone → one "Same phone")
+    const reasons = [...new Set(labeled)];
+    return { ...c, reasons };
+  });
 }
 
 export function chatsForTicket(

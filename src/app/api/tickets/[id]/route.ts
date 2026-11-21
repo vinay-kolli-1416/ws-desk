@@ -8,6 +8,7 @@ import {
 } from "@/lib/store";
 import { canAccessTicket } from "@/lib/access";
 import { chatsForTicket } from "@/lib/linking";
+import { meaningfulPreview } from "@/lib/utils";
 import type { TicketPatch } from "@/lib/types";
 
 export async function GET(
@@ -34,7 +35,7 @@ export async function GET(
     window_status: c.window_status,
     pending_count: c.pending_count,
     last_message_at: c.last_message_at,
-    preview: c.messages.filter((m) => !m.internal).slice(-1)[0]?.body || "",
+    preview: meaningfulPreview(c.messages),
     account_label: c.account_label,
   }));
 

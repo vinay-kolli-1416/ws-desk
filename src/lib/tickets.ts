@@ -1,5 +1,5 @@
 import type { Ticket } from "./types";
-import { isOpenTicket } from "./utils";
+import { isOpenTicket, meaningfulPreview } from "./utils";
 
 export type TicketView =
   | "my_open"
@@ -138,8 +138,6 @@ export function ticketListItem(t: Ticket) {
     sla_deadline: t.sla_deadline,
     channel: t.channel,
     write_date: t.write_date,
-    preview: (t.messages.filter((m) => !m.is_system_notice).slice(-1)[0]?.body ||
-      t.clean_subject
-    ).replace(/\s+/g, " ").slice(0, 100),
+    preview: meaningfulPreview(t.messages, t.clean_subject, 100),
   };
 }

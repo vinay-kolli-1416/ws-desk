@@ -87,9 +87,88 @@ export function isOpenTicket(t: Ticket) {
   return !t.stage_fold;
 }
 
+/** Mask phones, emails, and long digit runs that may leak PII in UI previews. */
+export function maskPii(text: string): string {
+  if (!text) return "";
+  let s = text;
+  // Emails
+  s = s.replace(
+    /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+    (m) => {
+      const [user, domain] = m.split("@");
+      return `${user.slice(0, 2)}XXXXX@${domain}`;
+    }
+  );
+  // Already-partial masks like 88XXXXXX63 stay; mask raw digit runs (phones, etc.)
+  s = s.replace(/\+?\d[\d\s\-()]{6,}\d/g, (m) => {
+    if (/X/i.test(m)) return m;
+    const digits = m.replace(/\D/g, "");
+    if (digits.length < 8) return m;
+    const keepStart = digits.slice(0, 2);
+    const keepEnd = digits.slice(-2);
+    return `${keepStart}${"X".repeat(Math.min(5, Math.max(0, digits.length - 4)))}${keepEnd}`;
+  });
+  return s;
+}
+
+/** True if a message line looks like a postal address / PII dump, not chat content. */
+export function isAddressLike(text: string): boolean {
+  const raw = (text || "").trim();
+  if (!raw) return true;
+  const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const joined = lines.join(" ");
+  const lower = joined.toLowerCase();
+
+  const addressHints =
+    /\b(flat|floor|apartment|apt\.?|road|rd\.?|street|st\.?|nagar|layout|colony|sector|block|opposite|opp\.?|beside|near|pin\s*code|pincode|dist\.?|taluk|tehsil|landmark|house\s*no|h\.?\s*no)\b/i;
+  const hasPin = /\b\d{6}\b/.test(joined);
+  const commaHeavy = (joined.match(/,/g) || []).length >= 2;
+  const multiLineAddress = lines.length >= 3 && addressHints.test(joined);
+
+  if (multiLineAddress) return true;
+  if (addressHints.test(lower) && (commaHeavy || hasPin || lines.length >= 2))
+    return true;
+  // "Name\nCompany\n12th Floor, …" style dumps
+  if (lines.length >= 3 && commaHeavy) return true;
+  return false;
+}
+
 export function previewText(body: string, n = 90) {
-  const clean = (body || "").replace(/\s+/g, " ").trim();
+  const clean = maskPii((body || "").replace(/\s+/g, " ").trim());
   return clean.length > n ? clean.slice(0, n - 1) + "…" : clean;
+}
+
+/**
+ * Last meaningful message for list previews: skip system/internal noise and
+ * address/PII-like blobs; always return masked text.
+ */
+export function meaningfulPreview(
+  messages: { body?: string; internal?: boolean; is_system_notice?: boolean }[],
+  fallback = "",
+  n = 90
+): string {
+  const candidates = [...messages].reverse();
+  for (const m of candidates) {
+    if (m.internal || m.is_system_notice) continue;
+    const body = (m.body || "").trim();
+    if (!body) continue;
+    if (isAddressLike(body)) continue;
+    // Skip ultra-short acknowledgements only when a better later (earlier in reverse) exists —
+    // still allow "sure"/"ok" if nothing else
+    const preview = previewText(body, n);
+    if (preview) return preview;
+  }
+  // Fall back: first non-empty masked line that isn't address-like from fallback
+  if (fallback && !isAddressLike(fallback)) return previewText(fallback, n);
+  if (fallback) {
+    // Address fallback → take first short line only if it looks like a name/topic
+    const first = fallback.split(/\n+/).map((l) => l.trim()).find(Boolean) || "";
+    if (first && first.length <= 40 && !isAddressLike(first)) {
+      return previewText(first, n);
+    }
+    return "Message unavailable";
+  }
+  return "";
 }
 
 export function deliveryTicks(state?: string) {

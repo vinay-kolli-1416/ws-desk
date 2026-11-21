@@ -1,5 +1,5 @@
 import type { ChatStatus, WhatsAppChat } from "./types";
-import { previewText } from "./utils";
+import { meaningfulPreview } from "./utils";
 
 export type WaQueue =
   | "needs_reply"
@@ -88,7 +88,6 @@ export function chatStatusLabel(s: ChatStatus | string) {
 }
 
 export function chatListItem(c: WhatsAppChat) {
-  const last = c.messages.filter((m) => !m.internal).slice(-1)[0];
   return {
     id: c.id,
     channel_id: c.channel_id,
@@ -101,7 +100,7 @@ export function chatListItem(c: WhatsAppChat) {
     assignee: c.assigned_user_name || null,
     ticket_id: c.ticket_id || null,
     last_message_at: c.last_message_at,
-    preview: previewText(last?.body || ""),
+    preview: meaningfulPreview(c.messages),
     has_open_ticket_link: (c.link_candidates || []).some((l) => !l.stage_fold),
   };
 }
