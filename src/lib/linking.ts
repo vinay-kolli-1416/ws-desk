@@ -154,7 +154,10 @@ export function chatsForTicket(
   const linked = new Set<number>(ticket.linked_chat_ids || []);
   return chats.filter((c) => {
     if (linked.has(c.id) || linked.has(c.channel_id)) return true;
-    if (ticket.ws_whatsapp_channel_id && c.channel_id === ticket.ws_whatsapp_channel_id)
+    if (
+      ticket.ws_whatsapp_channel_id &&
+      c.channel_id === ticket.ws_whatsapp_channel_id
+    )
       return true;
     if (c.ticket_id && c.ticket_id === ticket.id) return true;
     if (
@@ -163,6 +166,42 @@ export function chatsForTicket(
       ticket.customer_key === c.customer_key
     )
       return true;
-    return computeChatTicketLinks(c, [ticket]).length > 0;
+    // High-confidence only — avoid masked-phone collisions flooding the list
+    const links = computeChatTicketLinks(c, [ticket]);
+    return links.some(
+      (l) =>
+        l.confidence === "high" &&
+        (l.reasons || []).some((r) =>
+          /Direct link|Same phone|channel|ticket|customer/i.test(r)
+        )
+    );
   });
+}
+
+/** Related tickets for the same customer (excluding current). */
+export function ticketsForCustomer(
+  ticket: Ticket,
+  tickets: Ticket[]
+): Ticket[] {
+  return tickets
+    .filter((t) => {
+      if (t.id === ticket.id) return false;
+      if (
+        ticket.customer_key &&
+        t.customer_key &&
+        ticket.customer_key === t.customer_key
+      )
+        return true;
+      const a = ticketPhone(ticket);
+      const b = ticketPhone(t);
+      // Only match when we have a full-looking phone (avoid XX mask collisions)
+      if (a && b && a.length >= 10 && a === b) return true;
+      return false;
+    })
+    .sort((a, b) => {
+      if (a.stage_fold !== b.stage_fold) return a.stage_fold ? 1 : -1;
+      return (
+        new Date(b.write_date).getTime() - new Date(a.write_date).getTime()
+      );
+    });
 }

@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { listTickets } from "@/lib/store";
-import { buildTicketInbox, filterInboxRows } from "@/lib/unified-inbox";
+import { listTickets, getMeta } from "@/lib/store";
+import {
+  buildTicketInbox,
+  filterInboxRows,
+  stageCounts,
+} from "@/lib/unified-inbox";
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -9,11 +13,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const url = new URL(req.url);
-  const tab = url.searchParams.get("tab") || "needs_reply";
+  const tab = url.searchParams.get("tab") || "New";
+  const teamName = url.searchParams.get("team") || undefined;
   const all = buildTicketInbox(listTickets(), session);
   const items = filterInboxRows(all, tab, {
     q: url.searchParams.get("q") || undefined,
-    team: url.searchParams.get("team") || undefined,
+    team: teamName,
     tag: url.searchParams.get("tag") || undefined,
     priority: url.searchParams.get("priority") || undefined,
     assignee: url.searchParams.get("assignee") || undefined,
@@ -21,17 +26,32 @@ export async function GET(req: Request) {
     channel: url.searchParams.get("channel") || undefined,
   });
 
-  const counts = {
-    needs_reply: all.filter((r) => r.status === "needs_reply").length,
-    waiting: all.filter((r) => r.status === "waiting").length,
-    done: all.filter((r) => r.status === "done").length,
-    all: all.length,
-  };
+  const meta = getMeta();
+  const team =
+    meta.teams.find((t) => t.name === teamName) ||
+    meta.teams.find((t) => t.name === "Customer Care") ||
+    meta.teams[0];
+  const openStages = meta.stages
+    .filter((s) => !s.fold && (!team || s.team_ids.includes(team.id)))
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((s) => s.name);
+  const closedStages = meta.stages
+    .filter((s) => s.fold && (!team || s.team_ids.includes(team.id)))
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((s) => ({ name: s.name, count: all.filter((r) => r.stage_name === s.name).length }));
+
+  const scoped = teamName
+    ? all.filter((r) => r.team_name === teamName)
+    : all.filter((r) => !team || r.team_id === team?.id || r.team_name === team?.name);
+  const counts = stageCounts(teamName || team ? scoped : all, openStages);
 
   return NextResponse.json({
     items,
     count: items.length,
     counts,
+    openStages,
+    closedStages,
+    team: team?.name || null,
     role: session.role,
     demoMode: true,
   });

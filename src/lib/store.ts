@@ -219,12 +219,62 @@ let cache: {
   loadedAt: number;
 } | null = null;
 
+/**
+ * Demo enrichment: fold a few closed sessions into active customers so the
+ * UI can show one conversation with chronological session dividers.
+ */
+function mergeDemoSessions(chats: WhatsAppChat[]): WhatsAppChat[] {
+  const byAccount = new Map<number, WhatsAppChat[]>();
+  for (const c of chats) {
+    if (!byAccount.has(c.account_id)) byAccount.set(c.account_id, []);
+    byAccount.get(c.account_id)!.push(c);
+  }
+  const out = chats.map((c) => ({ ...c }));
+  const byId = new Map(out.map((c) => [c.id, c]));
+
+  for (const [, list] of byAccount) {
+    const primaries = list
+      .filter((c) => c.chat_status !== "closed" || c.ws_missed_chat)
+      .sort(
+        (a, b) =>
+          new Date(b.last_message_at).getTime() -
+          new Date(a.last_message_at).getTime()
+      )
+      .slice(0, 6);
+    const closedPool = list
+      .filter((c) => c.chat_status === "closed" && !c.ws_missed_chat)
+      .sort(
+        (a, b) =>
+          new Date(a.last_message_at).getTime() -
+          new Date(b.last_message_at).getTime()
+      );
+
+    let poolIdx = 0;
+    for (const primary of primaries) {
+      const take = Math.min(3, closedPool.length - poolIdx);
+      for (let i = 0; i < take; i++) {
+        const donor = closedPool[poolIdx++];
+        const target = byId.get(donor.id);
+        if (!target) continue;
+        target.customer_key = primary.customer_key;
+        target.customer_name = primary.customer_name;
+        target.display_name = primary.display_name;
+        target.masked_phone = primary.masked_phone;
+      }
+    }
+  }
+  return out;
+}
+
 function loadBase() {
   const hd = JSON.parse(fs.readFileSync(dataPath("helpdesk_snapshot.json"), "utf8"));
   const wa = JSON.parse(fs.readFileSync(dataPath("whatsapp_snapshot.json"), "utf8"));
+  const chats = mergeDemoSessions(
+    (wa.chats as Record<string, unknown>[]).map(normalizeChat)
+  );
   return {
     tickets: (hd.tickets as Record<string, unknown>[]).map(normalizeTicket),
-    chats: (wa.chats as Record<string, unknown>[]).map(normalizeChat),
+    chats,
     stages: hd.stages as StageDef[],
     teams: hd.teams as TeamDef[],
     tags: hd.tags as { id: number; name: string }[],

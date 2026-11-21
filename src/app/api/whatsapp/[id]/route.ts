@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   getChat,
+  listChats,
   listTickets,
   patchChat,
   createTicket,
@@ -12,6 +13,10 @@ import {
 } from "@/lib/store";
 import { canAccessChat } from "@/lib/access";
 import { computeChatTicketLinks } from "@/lib/linking";
+import {
+  buildConversations,
+  conversationKey,
+} from "@/lib/wa-conversations";
 import type { ChatPatch } from "@/lib/types";
 
 export async function GET(
@@ -31,8 +36,25 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const links = computeChatTicketLinks(chat, listTickets());
+  const key = conversationKey(chat);
+  const convo = buildConversations(listChats()).find((c) => c.id === key);
+  const mergedMessages =
+    convo?.messages ||
+    chat.messages.map((m) => ({
+      ...m,
+      session_id: chat.id,
+      session_started: chat.started || chat.last_message_at,
+    }));
+
   return NextResponse.json({
-    chat: { ...chat, link_candidates: links },
+    chat: {
+      ...chat,
+      link_candidates: links,
+      messages: mergedMessages,
+      session_ids: convo?.session_ids || [chat.id],
+      session_count: convo?.session_count || 1,
+      conversation_id: key,
+    },
     demoMode: true,
   });
 }

@@ -1,9 +1,7 @@
 import type { SessionUser, Ticket, TicketMessage } from "./types";
 import { isLead } from "./roles";
-import { isOpenTicket, meaningfulPreview } from "./utils";
+import { meaningfulPreview } from "./utils";
 import { cleanCustomerName } from "./names";
-
-export type SimpleStatus = "needs_reply" | "waiting" | "done";
 
 export interface InboxRow {
   id: string;
@@ -12,7 +10,6 @@ export interface InboxRow {
   subject: string;
   preview: string;
   channel: "email" | "whatsapp";
-  status: SimpleStatus;
   updated_at: string;
   alert: boolean;
   primary_ticket_id: number;
@@ -20,8 +17,10 @@ export interface InboxRow {
   chat_ids: number[];
   assignee: string | null;
   team_name: string | null;
+  team_id: number;
   priority: number;
   stage_name: string;
+  stage_fold: boolean;
   tags: string[];
 }
 
@@ -35,27 +34,6 @@ function lastCustomerSpoke(messages: TicketMessage[]): boolean {
     .find((m) => !m.is_system_notice && !m.internal);
   if (!visible) return false;
   return visible.author_role === "customer";
-}
-
-/** Strict: Needs reply = New / In Progress, or customer last spoke / Odoo flag. */
-export function ticketSimpleStatus(t: Ticket): SimpleStatus {
-  if (t.stage_fold) return "done";
-  if (t.stage_name === "New" || t.stage_name === "In Progress") {
-    return "needs_reply";
-  }
-  if (t.ws_needs_agent_reply || lastCustomerSpoke(t.messages)) {
-    return "needs_reply";
-  }
-  // Waiting on customer / internal / R&R / hold
-  if (
-    t.stage_name === "Follow-Up Pending Customer" ||
-    t.stage_name === "Follow-Up Pending Internal" ||
-    t.stage_name === "On Hold" ||
-    t.stage_name === "Return & Refund"
-  ) {
-    return "waiting";
-  }
-  return isOpenTicket(t) ? "waiting" : "done";
 }
 
 /** Inbox = tickets only (email + WhatsApp-originated tickets). */
@@ -72,11 +50,16 @@ export function buildTicketInbox(
 
   return list
     .map((t) => {
-      const status = ticketSimpleStatus(t);
       const channel: "email" | "whatsapp" =
         t.channel === "whatsapp" || Boolean(t.ws_whatsapp_channel_id)
           ? "whatsapp"
           : "email";
+      const needsAttention =
+        !t.stage_fold &&
+        (t.ws_needs_agent_reply ||
+          lastCustomerSpoke(t.messages) ||
+          t.stage_name === "New" ||
+          t.stage_name === "In Progress");
       return {
         id: `t-${t.id}`,
         customer_key: t.customer_key || `ticket:${t.id}`,
@@ -84,18 +67,19 @@ export function buildTicketInbox(
         subject: t.clean_subject,
         preview: meaningfulPreview(t.messages, t.clean_subject),
         channel,
-        status,
         updated_at: t.write_date,
         alert:
           (!t.stage_fold && (t.sla_fail || t.sla_status === "failed")) ||
-          status === "needs_reply",
+          needsAttention,
         primary_ticket_id: t.id,
         ticket_ids: [t.id],
         chat_ids: t.linked_chat_ids || [],
         assignee: typeof t.user_name === "string" ? t.user_name : null,
         team_name: t.team_name,
+        team_id: t.team_id,
         priority: t.priority,
         stage_name: t.stage_name,
+        stage_fold: t.stage_fold,
         tags: t.tags,
       } satisfies InboxRow;
     })
@@ -119,9 +103,11 @@ export function filterInboxRows(
   } = {}
 ) {
   let list = [...rows];
-  if (tab === "needs_reply") list = list.filter((r) => r.status === "needs_reply");
-  else if (tab === "waiting") list = list.filter((r) => r.status === "waiting");
-  else if (tab === "done") list = list.filter((r) => r.status === "done");
+
+  // tab is an Odoo stage name, "closed" (any fold), or "all"
+  if (tab === "closed") list = list.filter((r) => r.stage_fold);
+  else if (tab && tab !== "all")
+    list = list.filter((r) => r.stage_name === tab);
 
   if (opts.team) list = list.filter((r) => r.team_name === opts.team);
   if (opts.tag) list = list.filter((r) => r.tags.includes(opts.tag!));
@@ -153,13 +139,29 @@ export function filterInboxRows(
   return list;
 }
 
-export function statusLabel(s: SimpleStatus) {
-  if (s === "needs_reply") return "Needs reply";
-  if (s === "waiting") return "Waiting";
-  return "Done";
+/** Stage tab counts for the active team (open stages + closed bucket). */
+export function stageCounts(
+  rows: InboxRow[],
+  openStageNames: string[]
+): Record<string, number> {
+  const counts: Record<string, number> = { closed: 0, all: rows.length };
+  for (const name of openStageNames) counts[name] = 0;
+  for (const r of rows) {
+    if (r.stage_fold) counts.closed += 1;
+    else if (counts[r.stage_name] != null) counts[r.stage_name] += 1;
+  }
+  return counts;
 }
 
-// Back-compat alias used by older imports
+// Back-compat
+export type SimpleStatus = "needs_reply" | "waiting" | "done";
+export function statusLabel(s: SimpleStatus | string) {
+  if (s === "needs_reply") return "Needs reply";
+  if (s === "waiting") return "Waiting";
+  if (s === "done") return "Done";
+  return String(s);
+}
+
 export const buildUnifiedInbox = (
   tickets: Ticket[],
   _chats: unknown,

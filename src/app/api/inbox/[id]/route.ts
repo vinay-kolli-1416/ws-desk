@@ -3,8 +3,13 @@ import { getSession } from "@/lib/auth";
 import { listTickets, listChats, getTicket } from "@/lib/store";
 import { buildTicketInbox } from "@/lib/unified-inbox";
 import { canAccessTicket, canAccessChat } from "@/lib/access";
-import { computeChatTicketLinks, chatsForTicket } from "@/lib/linking";
+import {
+  computeChatTicketLinks,
+  chatsForTicket,
+  ticketsForCustomer,
+} from "@/lib/linking";
 import { meaningfulPreview } from "@/lib/utils";
+import { groupLinkedChats, linkedChatLabel } from "@/lib/wa-conversations";
 
 export async function GET(
   _req: Request,
@@ -30,13 +35,14 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const linkedChats = chatsForTicket(ticket, listChats())
-    .filter((c) => canAccessChat(c, session))
-    .map((c) => ({
-      ...c,
-      link_candidates: computeChatTicketLinks(c, listTickets()),
-      preview: meaningfulPreview(c.messages),
-    }));
+  const rawChats = chatsForTicket(ticket, listChats()).filter((c) =>
+    canAccessChat(c, session)
+  );
+  const groupedChats = groupLinkedChats(rawChats);
+
+  const relatedTickets = ticketsForCustomer(ticket, listTickets()).filter((t) =>
+    canAccessTicket(t, session)
+  );
 
   const timeline = ticket.messages.map((m) => ({
     id: `t-${ticket.id}-${m.id}`,
@@ -82,25 +88,70 @@ export async function GET(
           linked_orders: ticket.linked_orders,
           channel: ticket.channel,
         },
+        ...relatedTickets.map((t) => ({
+          id: t.id,
+          ticket_ref: t.ticket_ref,
+          clean_subject: t.clean_subject,
+          stage_name: t.stage_name,
+          stage_id: t.stage_id,
+          stage_fold: t.stage_fold,
+          priority: t.priority,
+          tags: t.tags,
+          tag_groups: t.tag_groups,
+          user_id: t.user_id,
+          user_name: t.user_name,
+          team_id: t.team_id,
+          team_name: t.team_name,
+          sla_fail: t.sla_fail,
+          sla_status: t.sla_status,
+          sla_deadline: t.sla_deadline,
+          sla_policies: t.sla_policies,
+          masked_phone: t.masked_phone,
+          masked_email: t.masked_email,
+          linked_orders: t.linked_orders,
+          channel: t.channel,
+          related: true,
+        })),
       ],
-      chats: linkedChats.map((c) => ({
-        id: c.id,
+      chats: groupedChats.map((c) => ({
+        id: c.primary_chat_id,
+        conversation_id: c.id,
+        session_ids: c.session_ids,
+        session_count: c.session_count,
         display_name: c.display_name,
         masked_phone: c.masked_phone,
         account_label: c.account_label,
         chat_status: c.chat_status,
         window_status: c.window_status,
-        assigned_user_id: c.assigned_user_id,
-        assigned_user_name: c.assigned_user_name,
-        tags: c.tags,
-        ws_known_order: c.ws_known_order,
-        ws_known_product: c.ws_known_product,
-        link_candidates: c.link_candidates,
+        assigned_user_id:
+          c.sessions[0]?.assigned_user_id ?? (false as number | false),
+        assigned_user_name: c.assignee || false,
+        tags: c.sessions[0]?.tags || [],
+        ws_known_order: c.sessions.find((s) => s.ws_known_order)?.ws_known_order,
+        ws_known_product: c.sessions.find((s) => s.ws_known_product)
+          ?.ws_known_product,
+        last_message_at: c.last_message_at,
         preview: c.preview,
+        label: linkedChatLabel(c),
+        link_candidates: computeChatTicketLinks(
+          c.sessions.find((s) => s.id === c.primary_chat_id) || c.sessions[0],
+          listTickets()
+        ),
       })),
       timeline,
       primaryTicket: ticket,
-      primaryChat: linkedChats[0] || null,
+      primaryChat: groupedChats[0]
+        ? {
+            ...groupedChats[0].sessions.find(
+              (s) => s.id === groupedChats[0].primary_chat_id
+            ),
+            preview: meaningfulPreview(
+              groupedChats[0].sessions.find(
+                (s) => s.id === groupedChats[0].primary_chat_id
+              )?.messages || []
+            ),
+          }
+        : null,
     },
     demoMode: true,
   });
