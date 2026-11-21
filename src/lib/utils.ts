@@ -16,11 +16,23 @@ export function priorityLabel(p: Priority | number): string {
   return ["Low", "Medium", "High", "Urgent"][p] ?? "Low";
 }
 
+/** Format a timestamp in Asia/Kolkata (IST). Accepts Odoo IST offsets. */
 export function formatIst(iso?: string | null) {
   if (!iso) return "—";
   try {
-    const d = parseISO(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
-    return format(d, "dd MMM HH:mm") + " IST";
+    const raw = iso.includes("T") ? iso : iso.replace(" ", "T");
+    const withTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw}+05:30`;
+    const d = parseISO(withTz);
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(d);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || "";
+    return `${get("day")} ${get("month")} ${get("hour")}:${get("minute")} IST`;
   } catch {
     return iso;
   }

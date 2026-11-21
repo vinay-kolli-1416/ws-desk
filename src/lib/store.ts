@@ -22,8 +22,10 @@ import type {
 } from "./types";
 import {
   diffTicketTracking,
+  fromOdooTracking,
   trackingEvent,
   type ChatterEvent,
+  type OdooTrackingMessage,
 } from "./chatter";
 
 interface DemoOverrides {
@@ -71,6 +73,30 @@ function appendHistory(o: DemoOverrides, ticketId: number, events: ChatterEvent[
 
 export function getTicketHistoryEvents(ticketId: number): ChatterEvent[] {
   return readOverrides().ticketHistory[String(ticketId)] || [];
+}
+
+let odooTrackingCache: Record<string, OdooTrackingMessage[]> | null = null;
+
+function loadOdooTrackingMap(): Record<string, OdooTrackingMessage[]> {
+  if (odooTrackingCache) return odooTrackingCache;
+  try {
+    const raw = JSON.parse(
+      fs.readFileSync(dataPath("ticket_tracking_snapshot.json"), "utf8")
+    );
+    odooTrackingCache = (raw.ticket_tracking || {}) as Record<
+      string,
+      OdooTrackingMessage[]
+    >;
+  } catch {
+    odooTrackingCache = {};
+  }
+  return odooTrackingCache;
+}
+
+/** Odoo mail.tracking.value export for a ticket, as chatter events. */
+export function getOdooTrackingEvents(ticketId: number): ChatterEvent[] {
+  const msgs = loadOdooTrackingMap()[String(ticketId)] || [];
+  return fromOdooTracking(ticketId, msgs);
 }
 
 function readOverrides(): DemoOverrides {

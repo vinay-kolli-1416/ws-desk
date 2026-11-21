@@ -110,6 +110,7 @@ type HistoryEvent = {
   kind: string;
   summary: string;
   body?: string;
+  source?: string;
   meta?: { field?: string; old?: string; new?: string };
 };
 
@@ -1686,6 +1687,8 @@ function historyKindLabel(kind: string) {
       return "Assignee";
     case "priority":
       return "Priority";
+    case "subject":
+      return "Subject";
     case "tag_add":
     case "tag_remove":
       return "Tag";
@@ -1702,14 +1705,52 @@ function historyKindLabel(kind: string) {
   }
 }
 
+function isTrackingKind(kind: string) {
+  return [
+    "stage",
+    "assignee",
+    "priority",
+    "subject",
+    "tag_add",
+    "tag_remove",
+  ].includes(kind);
+}
+
 function HistoryRow({ event }: { event: HistoryEvent }) {
   const [open, setOpen] = useState(false);
   const hasBody = Boolean(event.body && event.body.trim());
+  const tracking = isTrackingKind(event.kind) && event.meta?.old != null;
+
+  if (tracking) {
+    const label =
+      event.meta?.field === "stage_id"
+        ? "Stage"
+        : event.meta?.field === "user_id"
+          ? "Assigned to"
+          : event.meta?.field === "priority"
+            ? "Priority"
+            : event.meta?.field === "name"
+              ? "Subject"
+              : historyKindLabel(event.kind);
+    const line = `${event.author} · ${label}: ${event.meta?.old} → ${event.meta?.new} · ${formatIst(event.date)}`;
+    return (
+      <div
+        className="border-b border-slate-100 py-2.5"
+        data-testid={`history-row-${event.kind}`}
+        data-history-kind={event.kind}
+        data-history-source={event.source || ""}
+      >
+        <p className="text-[13px] leading-relaxed text-[#0f1c2e]">{line}</p>
+      </div>
+    );
+  }
+
   return (
     <div
       className="border-b border-slate-100 py-3"
       data-testid={`history-row-${event.kind}`}
       data-history-kind={event.kind}
+      data-history-source={event.source || ""}
     >
       <div className="flex items-start gap-3">
         <span className="mt-0.5 shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
@@ -1719,13 +1760,6 @@ function HistoryRow({ event }: { event: HistoryEvent }) {
           <p className="text-[13px] font-medium text-[#0f1c2e]">
             {event.summary}
           </p>
-          {event.meta?.old != null && event.meta?.new != null ? (
-            <p className="mt-0.5 text-[12px] text-slate-500">
-              <span className="line-through opacity-70">{event.meta.old}</span>
-              <span className="mx-1.5 text-slate-300">→</span>
-              <span>{event.meta.new}</span>
-            </p>
-          ) : null}
           <p className="mt-1 text-[11px] text-slate-400">
             {event.author} · {formatIst(event.date)}
           </p>

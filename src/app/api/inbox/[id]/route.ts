@@ -5,6 +5,7 @@ import {
   listChats,
   getTicket,
   getTicketHistoryEvents,
+  getOdooTrackingEvents,
 } from "@/lib/store";
 import { buildTicketInbox } from "@/lib/unified-inbox";
 import {
@@ -111,11 +112,10 @@ export async function GET(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
   );
 
-  const history = buildTicketHistory(
-    ticket,
-    rawChats,
-    getTicketHistoryEvents(ticket.id)
-  );
+  const history = buildTicketHistory(ticket, rawChats, {
+    odooEvents: getOdooTrackingEvents(ticket.id),
+    appEvents: getTicketHistoryEvents(ticket.id),
+  });
 
   return NextResponse.json({
     conversation: {

@@ -322,7 +322,39 @@ if (johnOpenMine) {
     afterCount: afterOwnCount,
   });
 
-  // Rich chatter ticket for History screenshot (read-only OK)
+  // Ticket with real Odoo stage + assignee tracking (27650)
+  const odooId = 27650;
+  await page.goto(`${BASE}/inbox?ticket=${odooId}`, {
+    waitUntil: "networkidle",
+  });
+  await page.waitForSelector('[data-testid="view-history"]', {
+    timeout: 10000,
+  });
+  await page.getByTestId("view-history").click();
+  await page.waitForSelector('[data-testid="history-list"]', { timeout: 5000 });
+  const odooHist = await api(page, "GET", `/api/inbox/t-${odooId}`);
+  const hist = odooHist.data.conversation?.history || [];
+  const odooStage = hist.filter(
+    (h) => h.source === "odoo" && h.kind === "stage"
+  );
+  const odooAssignee = hist.filter(
+    (h) => h.source === "odoo" && h.kind === "assignee"
+  );
+  const pageText = await page.locator('[data-testid="history-list"]').innerText();
+  report.checks.push({
+    id: "john-history-odoo-tracking",
+    ok:
+      odooStage.length >= 1 &&
+      odooAssignee.length >= 1 &&
+      /Stage:.*→/i.test(pageText) &&
+      /Assigned to:.*→/i.test(pageText),
+    odooStage: odooStage.length,
+    odooAssignee: odooAssignee.length,
+    sample: [...odooStage, ...odooAssignee].slice(0, 3).map((h) => h.summary),
+  });
+  await shot(page, "tickets-history-odoo-tracking.png");
+
+  // Rich chatter still has emails + Odoo stages
   const richId = 7559;
   await page.goto(`${BASE}/inbox?ticket=${richId}`, {
     waitUntil: "networkidle",
@@ -332,12 +364,16 @@ if (johnOpenMine) {
   await page.waitForSelector('[data-testid="history-list"]', { timeout: 5000 });
   const richHist = await api(page, "GET", `/api/inbox/t-${richId}`);
   const kinds = (richHist.data.conversation?.history || []).map((h) => h.kind);
+  const sources = (richHist.data.conversation?.history || []).map(
+    (h) => h.source
+  );
   const rowCount = await page.locator("[data-history-kind]").count();
   report.checks.push({
     id: "john-history-chatter",
     ok:
       rowCount >= 5 &&
       kinds.includes("email_in") &&
+      sources.includes("odoo") &&
       (kinds.includes("sla") ||
         kinds.includes("email_out") ||
         kinds.includes("note")),
@@ -349,6 +385,7 @@ if (johnOpenMine) {
   report.checks.push({ id: "john-canned-colon-menu", ok: false });
   report.checks.push({ id: "john-history-chatter", ok: false });
   report.checks.push({ id: "john-history-live-stage-append", ok: false });
+  report.checks.push({ id: "john-history-odoo-tracking", ok: false });
 }
 
 // ——— Prasad: Open My is 0; Support many ———
