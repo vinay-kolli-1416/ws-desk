@@ -163,7 +163,25 @@ await shot(page, "tickets-scope-support-john.png");
 
 await page.getByTestId("scope-all").click();
 await page.waitForTimeout(400);
+const allLabel = await page.getByTestId("stage-filter-button").innerText();
+report.checks.push({
+  id: "john-all-defaults-open",
+  ok: /Stage:\s*Open/i.test(allLabel),
+  label: allLabel,
+});
 await shot(page, "tickets-scope-all-john.png");
+
+// Vidhi is assigned to Sairam but John is @mentioned → editable is correct
+const vidhiMeta = await api(page, "GET", "/api/inbox/t-23626");
+report.checks.push({
+  id: "vidhi-john-mentioned-editable",
+  ok:
+    (vidhiMeta.data.conversation?.tickets?.[0]?.mentioned_user_ids || []).includes(
+      157
+    ) && vidhiMeta.data.conversation?.can_edit === true,
+  mentions: vidhiMeta.data.conversation?.tickets?.[0]?.mentioned_user_ids,
+  can_edit: vidhiMeta.data.conversation?.can_edit,
+});
 
 // Foreign (not assigned to John, not mentioned) → read-only
 const johnAll = await api(page, "GET", "/api/inbox?scope=all&tab=all");

@@ -217,7 +217,8 @@ export function InboxApp() {
     if (deepTicket) {
       setSelectedId(`t-${deepTicket}`);
       setScope("all");
-      setTab("all");
+      // All Tickets defaults to Open (same as clicking the All tab)
+      setTab("open");
     }
   }, [deepTicket]);
 
