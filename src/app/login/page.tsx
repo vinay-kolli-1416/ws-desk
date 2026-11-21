@@ -26,7 +26,7 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      router.replace("/tickets");
+      router.replace("/inbox");
       router.refresh();
     } catch {
       setError("Could not sign in");

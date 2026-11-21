@@ -1,10 +1,5 @@
-import { Suspense } from "react";
-import { WhatsAppWorkspace } from "@/components/WhatsAppWorkspace";
+import { redirect } from "next/navigation";
 
-export default function WhatsAppPage() {
-  return (
-    <Suspense fallback={<p className="p-4 text-sm text-slate-500">Loading WhatsApp…</p>}>
-      <WhatsAppWorkspace />
-    </Suspense>
-  );
+export default function WhatsAppRedirect() {
+  redirect("/inbox");
 }

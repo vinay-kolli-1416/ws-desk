@@ -3,19 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  Ticket,
-  LayoutDashboard,
-  MessageCircle,
-  LogOut,
-  Menu,
-  X,
-} from "lucide-react";
+import { Inbox, LayoutDashboard, LogOut, Menu, X } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { roleLabel, type UserRole } from "@/lib/roles";
 
-function SidebarNav({
+function Nav({
   displayName,
   role,
   onNavigate,
@@ -34,16 +27,13 @@ function SidebarNav({
 
   const items = [
     {
-      href: "/tickets",
-      label: "Tickets",
-      icon: Ticket,
-      active: pathname.startsWith("/tickets") || pathname.startsWith("/inbox"),
-    },
-    {
-      href: "/whatsapp",
-      label: "WhatsApp",
-      icon: MessageCircle,
-      active: pathname.startsWith("/whatsapp"),
+      href: "/inbox",
+      label: "Inbox",
+      icon: Inbox,
+      active:
+        pathname.startsWith("/inbox") ||
+        pathname.startsWith("/tickets") ||
+        pathname.startsWith("/whatsapp"),
     },
     {
       href: "/dashboard",
@@ -54,22 +44,21 @@ function SidebarNav({
   ];
 
   return (
-    <aside className="flex h-full w-[200px] flex-col bg-[#003366] text-white">
-      <div className="border-b border-white/10 px-4 py-4">
+    <aside className="flex h-full w-[72px] flex-col items-center bg-[#003366] py-4 text-white lg:w-[200px] lg:items-stretch lg:px-3">
+      <div className="mb-6 flex justify-center px-2 lg:justify-start lg:px-2">
         <Image
           src="/ws-logo-white.png"
           alt="WaterScience"
-          width={150}
+          width={140}
           height={18}
-          className="h-[18px] w-auto"
+          className="hidden h-4 w-auto lg:block"
           priority
         />
-        <p className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-white/50">
-          Helpdesk
-        </p>
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-xs font-bold lg:hidden">
+          WS
+        </span>
       </div>
-
-      <nav className="flex-1 space-y-0.5 px-2 py-3">
+      <nav className="flex flex-1 flex-col gap-1">
         {items.map((item) => {
           const Icon = item.icon;
           return (
@@ -79,45 +68,37 @@ function SidebarNav({
               onClick={onNavigate}
               data-testid={`nav-${item.label.toLowerCase()}`}
               className={cn(
-                "relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition",
+                "flex items-center justify-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition lg:justify-start",
                 item.active
-                  ? "bg-white/10 text-white"
-                  : "text-white/70 hover:bg-white/5 hover:text-white"
+                  ? "bg-white/12 text-white shadow-sm"
+                  : "text-white/65 hover:bg-white/8 hover:text-white"
               )}
             >
-              {item.active ? (
-                <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r bg-emerald-400" />
-              ) : null}
-              <Icon className="h-4 w-4 shrink-0 opacity-80" />
-              {item.label}
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="hidden lg:inline">{item.label}</span>
             </Link>
           );
         })}
       </nav>
-
-      <div className="border-t border-white/10 p-3">
-        <div className="flex items-center gap-2.5 rounded-md px-2 py-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#004E91] text-xs font-semibold">
-            {displayName.slice(0, 1)}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium" data-testid="user-name">
-              {displayName}
-            </p>
-            <p className="truncate text-[11px] text-white/50" data-testid="user-role">
-              {roleLabel(role)}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={logout}
-            title="Sign out"
-            className="rounded p-1.5 text-white/60 hover:bg-white/10 hover:text-white"
-            data-testid="logout"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+      <div className="mt-auto flex flex-col items-center gap-2 border-t border-white/10 pt-3 lg:items-stretch">
+        <div className="hidden min-w-0 px-1 lg:block">
+          <p className="truncate text-sm font-medium" data-testid="user-name">
+            {displayName}
+          </p>
+          <p className="truncate text-[11px] text-white/50" data-testid="user-role">
+            {roleLabel(role)}
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={logout}
+          data-testid="logout"
+          title="Sign out"
+          className="flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-white/60 transition hover:bg-white/10 hover:text-white lg:justify-start"
+        >
+          <LogOut className="h-4 w-4" />
+          <span className="hidden text-sm lg:inline">Sign out</span>
+        </button>
       </div>
     </aside>
   );
@@ -134,38 +115,19 @@ export function Sidebar({
   return (
     <>
       <div className="hidden h-full md:block">
-        <SidebarNav displayName={displayName} role={role} />
+        <Nav displayName={displayName} role={role} />
       </div>
-      <div className="flex items-center justify-between border-b border-[#003366] bg-[#003366] px-3 py-2 text-white md:hidden">
-        <Image
-          src="/ws-logo-white.png"
-          alt="WaterScience"
-          width={130}
-          height={16}
-          className="h-4 w-auto"
-        />
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="rounded p-1.5 hover:bg-white/10"
-          aria-label="Menu"
-        >
+      <div className="flex items-center justify-between bg-[#003366] px-3 py-2 text-white md:hidden">
+        <Image src="/ws-logo-white.png" alt="WaterScience" width={120} height={16} className="h-4 w-auto" />
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Menu">
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
       </div>
       {open ? (
         <div className="fixed inset-0 z-40 md:hidden">
-          <button
-            className="absolute inset-0 bg-black/40"
-            onClick={() => setOpen(false)}
-            aria-label="Close"
-          />
-          <div className="absolute left-0 top-0 h-full shadow-lg">
-            <SidebarNav
-              displayName={displayName}
-              role={role}
-              onNavigate={() => setOpen(false)}
-            />
+          <button className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} aria-label="Close" />
+          <div className="absolute left-0 top-0 h-full">
+            <Nav displayName={displayName} role={role} onNavigate={() => setOpen(false)} />
           </div>
         </div>
       ) : null}

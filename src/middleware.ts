@@ -35,9 +35,9 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (ok && (pathname === "/login" || pathname === "/" || pathname === "/inbox")) {
+  if (ok && (pathname === "/login" || pathname === "/")) {
     const url = req.nextUrl.clone();
-    url.pathname = "/tickets";
+    url.pathname = "/inbox";
     return NextResponse.redirect(url);
   }
 
