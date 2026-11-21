@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Search,
   SlidersHorizontal,
@@ -14,9 +14,9 @@ import {
   X,
   Command,
   Lock,
+  ChevronDown,
 } from "lucide-react";
 import { cn, relativeTime, priorityLabel, formatIst, deliveryTicks } from "@/lib/utils";
-import { statusLabel, type SimpleStatus } from "@/lib/unified-inbox";
 
 type Meta = {
   stages: { id: number; name: string; fold: boolean; team_ids: number[]; sequence: number }[];
@@ -35,7 +35,6 @@ type Row = {
   subject: string;
   preview: string;
   channel: "email" | "whatsapp";
-  status: SimpleStatus;
   updated_at: string;
   alert: boolean;
   primary_ticket_id: number;
@@ -45,7 +44,50 @@ type Row = {
   team_name: string | null;
   priority: number;
   stage_name: string;
+  stage_fold?: boolean;
   tags: string[];
+};
+
+type TicketDetail = {
+  id: number;
+  ticket_ref: string;
+  clean_subject: string;
+  stage_name: string;
+  stage_fold: boolean;
+  priority: number;
+  tags: string[];
+  tag_groups: { tag: string; group: string; canonical: string }[];
+  user_id: number | false;
+  user_name: string | false;
+  team_id: number;
+  team_name: string;
+  sla_fail: boolean;
+  sla_status: string;
+  sla_deadline?: string;
+  sla_policies: { name: string; target: string; status: string; deadline?: string }[];
+  masked_phone: string;
+  masked_email: string;
+  linked_orders: { name: string; state?: string; amount_total?: number; awb?: string }[];
+  related?: boolean;
+};
+
+type ChatDetail = {
+  id: number;
+  conversation_id?: string;
+  session_count?: number;
+  display_name: string;
+  masked_phone: string;
+  account_label: string;
+  chat_status: string;
+  window_status: string;
+  last_message_at?: string;
+  preview?: string;
+  label?: string;
+  assigned_user_id: number | false;
+  assigned_user_name: string | false;
+  tags: string[];
+  ws_known_order?: string;
+  ws_known_product?: string;
 };
 
 type Conversation = Row & {
@@ -60,62 +102,16 @@ type Conversation = Row & {
     is_system: boolean;
     delivery?: string;
   }[];
-  tickets: {
-    id: number;
-    ticket_ref: string;
-    clean_subject: string;
-    stage_name: string;
-    stage_fold: boolean;
-    priority: number;
-    tags: string[];
-    tag_groups: { tag: string; group: string; canonical: string }[];
-    user_id: number | false;
-    user_name: string | false;
-    team_id: number;
-    team_name: string;
-    sla_fail: boolean;
-    sla_status: string;
-    sla_deadline?: string;
-    sla_policies: { name: string; target: string; status: string; deadline?: string }[];
-    masked_phone: string;
-    masked_email: string;
-    linked_orders: { name: string; state?: string; amount_total?: number; awb?: string }[];
-  }[];
-  chats: {
-    id: number;
-    display_name: string;
-    masked_phone: string;
-    account_label: string;
-    chat_status: string;
-    window_status: string;
-    assigned_user_id: number | false;
-    assigned_user_name: string | false;
-    tags: string[];
-    ws_known_order?: string;
-    ws_known_product?: string;
-    link_candidates: {
-      ticket_id: number;
-      ticket_ref: string;
-      clean_subject: string;
-      stage_name: string;
-      stage_fold: boolean;
-      reasons: string[];
-    }[];
-  }[];
+  tickets: TicketDetail[];
+  chats: ChatDetail[];
 };
 
-const TABS: { id: string; label: string }[] = [
-  { id: "needs_reply", label: "Needs reply" },
-  { id: "waiting", label: "Waiting" },
-  { id: "done", label: "Done" },
-  { id: "all", label: "All" },
-];
-
 export function InboxApp() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const deepTicket = searchParams.get("ticket");
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [tab, setTab] = useState("needs_reply");
+  const [tab, setTab] = useState("New");
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState({
     team: "",
@@ -126,15 +122,20 @@ export function InboxApp() {
     channel: "",
   });
   const [filterOpen, setFilterOpen] = useState(false);
+  const [closedOpen, setClosedOpen] = useState(false);
   const [items, setItems] = useState<Row[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [openStages, setOpenStages] = useState<string[]>([]);
+  const [closedStages, setClosedStages] = useState<
+    { name: string; count: number }[]
+  >([]);
   const [selectedId, setSelectedId] = useState<string | null>(
     deepTicket ? `t-${deepTicket}` : null
   );
   const [conv, setConv] = useState<Conversation | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(true);
   const [composerMode, setComposerMode] = useState<"reply" | "note">("reply");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -142,11 +143,15 @@ export function InboxApp() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showSystem, setShowSystem] = useState(false);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [tagQuery, setTagQuery] = useState("");
+  const [waPreview, setWaPreview] = useState<ChatDetail | null>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
+  const closedRef = useRef<HTMLDivElement>(null);
 
   const isLead = meta?.session?.role === "lead";
-  const ticket = conv?.tickets?.[0] || null;
+  const ticket = conv?.tickets?.find((t) => !t.related) || conv?.tickets?.[0] || null;
   const chat = conv?.chats?.[0] || null;
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
@@ -173,6 +178,8 @@ export function InboxApp() {
     const data = await res.json();
     setItems(data.items || []);
     setCounts(data.counts || {});
+    if (data.openStages) setOpenStages(data.openStages);
+    if (data.closedStages) setClosedStages(data.closedStages);
     setLoading(false);
   }, [tab, q, filters]);
 
@@ -221,11 +228,17 @@ export function InboxApp() {
         setFilterOpen(false);
         setShowTemplates(false);
         setMenuOpen(false);
+        setTagPickerOpen(false);
+        setClosedOpen(false);
+        setWaPreview(null);
       }
     }
     function onClick(e: MouseEvent) {
       if (filterRef.current && !filterRef.current.contains(e.target as Node)) {
         setFilterOpen(false);
+      }
+      if (closedRef.current && !closedRef.current.contains(e.target as Node)) {
+        setClosedOpen(false);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -258,6 +271,21 @@ export function InboxApp() {
     return [...map.entries()];
   }, [meta]);
 
+  const filteredTagGroups = useMemo(() => {
+    const q = tagQuery.trim().toLowerCase();
+    if (!q) return tagGroups;
+    return tagGroups
+      .map(([group, tags]) => [
+        group,
+        tags.filter(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            t.canonical.toLowerCase().includes(q)
+        ),
+      ] as [string, { name: string; canonical: string }[]])
+      .filter(([, tags]) => tags.length > 0);
+  }, [tagGroups, tagQuery]);
+
   async function refresh() {
     await loadList();
     await loadDetail();
@@ -275,16 +303,16 @@ export function InboxApp() {
     await refresh();
   }
 
-  async function chatAction(body: Record<string, unknown>) {
-    if (!chat) return;
-    const res = await fetch(`/api/whatsapp/${chat.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    setNotice(data.notice || data.error || "");
-    await refresh();
+  async function addTag(name: string) {
+    if (!ticket || ticket.tags.includes(name)) return;
+    await patchTicket({ tags: [...ticket.tags, name] });
+    setTagPickerOpen(false);
+    setTagQuery("");
+  }
+
+  async function removeTag(name: string) {
+    if (!ticket) return;
+    await patchTicket({ tags: ticket.tags.filter((t) => t !== name) });
   }
 
   async function send() {
@@ -322,11 +350,9 @@ export function InboxApp() {
     }
   }
 
-  const linkedChip = chat
-    ? `WA · ${chat.account_label}`
-    : ticket
-      ? `#${ticket.ticket_ref}`
-      : null;
+  const relatedTickets = (conv?.tickets || []).filter((t) => t.related);
+  const isClosedTab =
+    tab === "closed" || closedStages.some((s) => s.name === tab);
 
   return (
     <div className="flex h-full min-h-0 bg-[#F7F9FC]" data-testid="inbox-app">
@@ -381,14 +407,6 @@ export function InboxApp() {
                     options={(meta?.teams || []).map((t) => [t.name, t.name])}
                   />
                   <FilterSelect
-                    label="Stage"
-                    value={filters.stage}
-                    onChange={(v) => setFilters((f) => ({ ...f, stage: v }))}
-                    options={(meta?.stages || [])
-                      .filter((s) => !s.fold)
-                      .map((s) => [s.name, s.name])}
-                  />
-                  <FilterSelect
                     label="Priority"
                     value={filters.priority}
                     onChange={(v) => setFilters((f) => ({ ...f, priority: v }))}
@@ -406,7 +424,9 @@ export function InboxApp() {
                       onChange={(v) => setFilters((f) => ({ ...f, assignee: v }))}
                       options={[
                         ["unassigned", "Unassigned"],
-                        ...(meta?.agents || []).map((a) => [a.name, a.first_name] as [string, string]),
+                        ...(meta?.agents || []).map(
+                          (a) => [a.name, a.first_name] as [string, string]
+                        ),
                       ]}
                     />
                   ) : null}
@@ -423,7 +443,10 @@ export function InboxApp() {
                     label="Tag"
                     value={filters.tag}
                     onChange={(v) => setFilters((f) => ({ ...f, tag: v }))}
-                    options={(meta?.tag_taxonomy || []).map((t) => [t.name, t.canonical || t.name])}
+                    options={(meta?.tag_taxonomy || []).map((t) => [
+                      t.name,
+                      t.canonical || t.name,
+                    ])}
                   />
                   <button
                     type="button"
@@ -453,26 +476,94 @@ export function InboxApp() {
               <Command className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="flex gap-1 overflow-x-auto pb-0.5">
-            {TABS.map((t) => (
+
+          <div
+            className="flex gap-1 overflow-x-auto pb-0.5"
+            data-testid="stage-tabs"
+          >
+            {openStages.map((name) => (
               <button
-                key={t.id}
+                key={name}
                 type="button"
-                data-testid={`tab-${t.id}`}
-                onClick={() => setTab(t.id)}
+                data-testid={`tab-${name.replace(/\s+/g, "-").toLowerCase()}`}
+                onClick={() => setTab(name)}
                 className={cn(
                   "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
-                  tab === t.id
+                  tab === name
                     ? "bg-[#004E91] text-white shadow-sm"
                     : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                 )}
               >
-                {t.label}
-                {counts[t.id] != null ? (
-                  <span className="ml-1.5 opacity-70">{counts[t.id]}</span>
+                {name}
+                {counts[name] != null ? (
+                  <span className="ml-1.5 opacity-70">{counts[name]}</span>
                 ) : null}
               </button>
             ))}
+            <div className="relative" ref={closedRef}>
+              <button
+                type="button"
+                data-testid="tab-closed"
+                onClick={() => setClosedOpen((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
+                  isClosedTab
+                    ? "bg-[#004E91] text-white shadow-sm"
+                    : "text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                )}
+              >
+                Closed
+                {counts.closed != null ? (
+                  <span className="opacity-70">{counts.closed}</span>
+                ) : null}
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              {closedOpen ? (
+                <div className="absolute left-0 z-30 mt-1 min-w-[200px] rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                  <button
+                    type="button"
+                    className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                    onClick={() => {
+                      setTab("closed");
+                      setClosedOpen(false);
+                    }}
+                  >
+                    All closed
+                    <span className="ml-2 text-slate-400">{counts.closed ?? 0}</span>
+                  </button>
+                  {closedStages.map((s) => (
+                    <button
+                      key={s.name}
+                      type="button"
+                      className="block w-full px-3 py-2 text-left text-[13px] hover:bg-slate-50"
+                      onClick={() => {
+                        setTab(s.name);
+                        setClosedOpen(false);
+                      }}
+                    >
+                      {s.name}
+                      <span className="ml-2 text-slate-400">{s.count}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              data-testid="tab-all"
+              onClick={() => setTab("all")}
+              className={cn(
+                "whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition",
+                tab === "all"
+                  ? "bg-[#004E91] text-white shadow-sm"
+                  : "text-slate-500 hover:bg-slate-100"
+              )}
+            >
+              All
+              {counts.all != null ? (
+                <span className="ml-1.5 opacity-70">{counts.all}</span>
+              ) : null}
+            </button>
           </div>
         </div>
 
@@ -490,9 +581,7 @@ export function InboxApp() {
                 onClick={() => setSelectedId(item.id)}
                 className={cn(
                   "flex w-full gap-3 border-b border-slate-50 px-4 py-3.5 text-left transition",
-                  selectedId === item.id
-                    ? "bg-[#F0F7FF]"
-                    : "hover:bg-slate-50/80"
+                  selectedId === item.id ? "bg-[#F0F7FF]" : "hover:bg-slate-50/80"
                 )}
               >
                 <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#DCEBFA] text-[13px] font-semibold text-[#004E91]">
@@ -515,7 +604,9 @@ export function InboxApp() {
                   </p>
                   <div className="mt-1.5 flex items-center gap-2">
                     <ChannelIcon channel={item.channel} />
-                    <StatusDot status={item.status} />
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                      {item.stage_name}
+                    </span>
                   </div>
                 </div>
               </button>
@@ -524,7 +615,7 @@ export function InboxApp() {
         </div>
       </div>
 
-      {/* Thread */}
+      {/* Thread + details */}
       <div
         className={cn(
           "min-w-0 flex-1 flex-col bg-[#F7F9FC]",
@@ -532,62 +623,55 @@ export function InboxApp() {
         )}
         data-testid="conversation-pane"
       >
-        {!conv ? (
+        {!conv || !ticket ? (
           <div className="flex flex-1 items-center justify-center text-sm text-slate-400">
             Select a conversation
           </div>
         ) : (
           <>
-            <header className="flex shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur">
-              <button
-                type="button"
-                className="rounded-lg px-2 py-1 text-sm text-slate-500 md:hidden"
-                onClick={() => setSelectedId(null)}
-              >
-                ←
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2
-                    className="truncate text-[15px] font-semibold text-[#0f1c2e]"
-                    data-testid="conv-customer"
-                  >
-                    {conv.display_name}
-                  </h2>
-                  {linkedChip ? (
-                    <span
-                      className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500"
-                      data-testid="linked-chip"
-                    >
-                      linked to {linkedChip}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="truncate text-[13px] text-slate-500" data-testid="conv-subject">
-                  {conv.subject}
-                </p>
-              </div>
-
-              {ticket ? (
-                <select
-                  value={ticket.stage_name}
-                  onChange={(e) => patchTicket({ stage_name: e.target.value })}
-                  data-testid="status-select"
-                  className="hidden max-w-[180px] rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[12px] sm:block"
+            {/* Full-width header — never covered by drawer */}
+            <header className="flex shrink-0 flex-col gap-2 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  className="rounded-lg px-2 py-1 text-sm text-slate-500 md:hidden"
+                  onClick={() => setSelectedId(null)}
                 >
-                  {teamStages.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              ) : chat ? (
-                <span className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-[12px] text-slate-600 sm:inline">
-                  {chat.chat_status.replace(/_/g, " ")}
-                </span>
-              ) : null}
+                  ←
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2
+                      className="truncate text-[15px] font-semibold text-[#0f1c2e]"
+                      data-testid="conv-customer"
+                    >
+                      {conv.display_name}
+                    </h2>
+                    {chat ? (
+                      <span
+                        className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500"
+                        data-testid="linked-chip"
+                      >
+                        linked to WA · {chat.account_label}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p
+                    className="truncate text-[13px] text-slate-500"
+                    data-testid="conv-subject"
+                  >
+                    {conv.subject}
+                  </p>
+                </div>
 
-              {ticket ? (
+                <LabeledSelect
+                  label="Stage"
+                  value={ticket.stage_name}
+                  onChange={(v) => patchTicket({ stage_name: v })}
+                  testId="status-select"
+                  options={teamStages.map((s) => [s.name, s.name])}
+                />
+
                 <select
                   value={ticket.user_id || ""}
                   onChange={(e) => {
@@ -600,395 +684,584 @@ export function InboxApp() {
                   }}
                   data-testid="assign-select"
                   className="h-8 max-w-[120px] rounded-full border border-slate-200 bg-white px-2 text-[12px]"
-                  title="Assign"
+                  title="Assignee"
                 >
-                  <option value="">Assign</option>
+                  <option value="">Assignee</option>
                   {meta?.agents.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.first_name}
                     </option>
                   ))}
                 </select>
-              ) : null}
 
-              <button
-                type="button"
-                data-testid="details-toggle"
-                onClick={() => setDetailsOpen((v) => !v)}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[12px] transition",
-                  detailsOpen
-                    ? "border-[#004E91]/30 bg-[#EFF6FF] text-[#004E91]"
-                    : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                )}
-              >
-                <PanelRight className="h-3.5 w-3.5" />
-                Details
-              </button>
-
-              <div className="relative">
                 <button
                   type="button"
-                  data-testid="more-menu"
-                  onClick={() => setMenuOpen((v) => !v)}
-                  className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
+                  data-testid="details-toggle"
+                  onClick={() => setDetailsOpen((v) => !v)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1 rounded-xl border px-2.5 text-[12px] transition",
+                    detailsOpen
+                      ? "border-[#004E91]/30 bg-[#EFF6FF] text-[#004E91]"
+                      : "border-slate-200 text-slate-600 hover:bg-slate-50"
+                  )}
                 >
-                  ⋯
+                  <PanelRight className="h-3.5 w-3.5" />
+                  Details
                 </button>
-                {menuOpen ? (
-                  <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-                    {ticket ? (
-                      <>
-                        <MenuItem onClick={() => patchTicket({ stage_name: "Solved" })}>
-                          Mark solved
-                        </MenuItem>
-                        <MenuItem onClick={() => patchTicket({ stage_name: "Cancelled" })}>
-                          Cancel ticket
-                        </MenuItem>
-                        <MenuItem
-                          onClick={() => {
-                            const target = prompt("Merge into ticket id?");
-                            if (target) patchTicket({ merge_into: Number(target) });
-                          }}
-                        >
-                          Merge into…
-                        </MenuItem>
-                      </>
-                    ) : null}
-                    {chat ? (
-                      <>
-                        <MenuItem onClick={() => chatAction({ action: "assign_me" })}>
-                          Assign chat to me
-                        </MenuItem>
-                        <MenuItem onClick={() => chatAction({ action: "close" })}>
-                          Close chat
-                        </MenuItem>
-                        <MenuItem onClick={() => chatAction({ action: "reopen" })}>
-                          Reopen chat
-                        </MenuItem>
-                        <MenuItem onClick={() => chatAction({ action: "create_ticket" })}>
-                          Create ticket from chat
-                        </MenuItem>
-                      </>
-                    ) : null}
-                    <MenuItem onClick={() => setShowSystem((v) => !v)}>
-                      {showSystem ? "Hide" : "Show"} system activity
-                    </MenuItem>
-                  </div>
-                ) : null}
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    data-testid="more-menu"
+                    onClick={() => setMenuOpen((v) => !v)}
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
+                  >
+                    ⋯
+                  </button>
+                  {menuOpen ? (
+                    <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+                      <MenuItem
+                        onClick={() => {
+                          setDetailsOpen(true);
+                          setTagPickerOpen(true);
+                          setMenuOpen(false);
+                        }}
+                      >
+                        Add tag…
+                      </MenuItem>
+                      <MenuItem onClick={() => patchTicket({ stage_name: "Solved" })}>
+                        Mark solved
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => patchTicket({ stage_name: "Cancelled" })}
+                      >
+                        Cancel ticket
+                      </MenuItem>
+                      <MenuItem
+                        onClick={() => {
+                          const target = prompt("Merge into ticket id?");
+                          if (target)
+                            patchTicket({ merge_into: Number(target) });
+                        }}
+                      >
+                        Merge into…
+                      </MenuItem>
+                      <MenuItem onClick={() => setShowSystem((v) => !v)}>
+                        {showSystem ? "Hide" : "Show"} system activity
+                      </MenuItem>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Header tags */}
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                data-testid="header-tags"
+              >
+                {ticket.tags.map((t) => (
+                  <span
+                    key={t}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[11px] text-[#004E91]"
+                  >
+                    {t}
+                    <button
+                      type="button"
+                      className="opacity-50 hover:opacity-100"
+                      onClick={() => removeTag(t)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  data-testid="header-add-tag"
+                  onClick={() => {
+                    setDetailsOpen(true);
+                    setTagPickerOpen(true);
+                  }}
+                  className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-500 hover:border-[#004E91] hover:text-[#004E91]"
+                >
+                  + Tag
+                </button>
               </div>
             </header>
 
-            <div
-              ref={timelineRef}
-              className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8"
-              data-testid="timeline"
-            >
-              <div className="mx-auto flex max-w-2xl flex-col gap-3">
-                {timeline.map((m) => {
-                  if (m.is_system) {
-                    return (
-                      <div key={m.id} className="text-center text-[11px] text-slate-400">
-                        {m.body.slice(0, 100)}
-                      </div>
-                    );
-                  }
-                  const mine = m.role !== "customer";
-                  return (
-                    <div
-                      key={m.id}
-                      className={cn(
-                        "max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm",
-                        m.internal
-                          ? "self-end border border-amber-100 bg-[#FFFBEB] text-amber-950"
-                          : mine
-                            ? m.channel === "whatsapp"
-                              ? "self-end bg-[#DCF8C6] text-slate-800"
-                              : "self-end bg-[#EFF6FF] text-slate-800"
-                            : "self-start border border-slate-200/80 bg-white text-slate-800"
-                      )}
-                    >
-                      <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                        {m.internal ? <Lock className="h-3 w-3" /> : null}
-                        <span className="font-medium">{m.author}</span>
-                        {m.channel === "whatsapp" ? (
-                          <MessageCircle className="h-3 w-3 opacity-60" />
-                        ) : m.channel === "email" ? (
-                          <Mail className="h-3 w-3 opacity-60" />
-                        ) : null}
-                        <span className="ml-auto">{relativeTime(m.date)}</span>
-                        {mine && m.delivery ? (
-                          <span className="text-sky-500">{deliveryTicks(m.delivery)}</span>
-                        ) : null}
-                      </div>
-                      <div className="whitespace-pre-wrap">{m.body}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {notice ? (
-              <p className="shrink-0 bg-emerald-50 px-4 py-1.5 text-[12px] text-emerald-800">
-                {notice}
-              </p>
-            ) : null}
-
-            {/* Composer */}
-            <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
-              <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
-                <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setComposerMode("reply")}
-                    className={cn(
-                      "rounded-lg px-2.5 py-1 text-[12px] font-medium",
-                      composerMode === "reply"
-                        ? "bg-white text-[#004E91] shadow-sm"
-                        : "text-slate-500"
-                    )}
-                  >
-                    Reply
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setComposerMode("note")}
-                    data-testid="composer-note"
-                    className={cn(
-                      "rounded-lg px-2.5 py-1 text-[12px] font-medium",
-                      composerMode === "note"
-                        ? "bg-white text-amber-700 shadow-sm"
-                        : "text-slate-500"
-                    )}
-                  >
-                    Note
-                  </button>
-                  <div className="ml-auto flex items-center gap-1">
-                    <IconBtn
-                      title="Templates"
-                      onClick={() => setShowTemplates(true)}
-                      testId="composer-templates"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                    </IconBtn>
-                    <IconBtn title="AI suggest" onClick={aiSuggest} testId="ai-suggest">
-                      <Sparkles className="h-3.5 w-3.5" />
-                    </IconBtn>
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col">
+                <div
+                  ref={timelineRef}
+                  className="min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-8"
+                  data-testid="timeline"
+                >
+                  <div className="mx-auto flex max-w-2xl flex-col gap-3">
+                    {timeline.map((m) => {
+                      if (m.is_system) {
+                        return (
+                          <div
+                            key={m.id}
+                            className="text-center text-[11px] text-slate-400"
+                          >
+                            {m.body.slice(0, 100)}
+                          </div>
+                        );
+                      }
+                      const mine = m.role !== "customer";
+                      return (
+                        <div
+                          key={m.id}
+                          className={cn(
+                            "max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm",
+                            m.internal
+                              ? "self-end border border-amber-100 bg-[#FFFBEB] text-amber-950"
+                              : mine
+                                ? m.channel === "whatsapp"
+                                  ? "self-end bg-[#DCF8C6] text-slate-800"
+                                  : "self-end bg-[#EFF6FF] text-slate-800"
+                                : "self-start border border-slate-200/80 bg-white text-slate-800"
+                          )}
+                        >
+                          <div className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+                            {m.internal ? <Lock className="h-3 w-3" /> : null}
+                            <span className="font-medium">{m.author}</span>
+                            {m.channel === "whatsapp" ? (
+                              <MessageCircle className="h-3 w-3 opacity-60" />
+                            ) : m.channel === "email" ? (
+                              <Mail className="h-3 w-3 opacity-60" />
+                            ) : null}
+                            <span className="ml-auto">{relativeTime(m.date)}</span>
+                            {mine && m.delivery ? (
+                              <span className="text-sky-500">
+                                {deliveryTicks(m.delivery)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="whitespace-pre-wrap">{m.body}</div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-                <textarea
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  data-testid="composer-input"
-                  rows={3}
-                  placeholder={
-                    composerMode === "note"
-                      ? "Write an internal note…"
-                      : "Write a reply…"
-                  }
-                  className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
-                />
-                <div className="flex justify-end px-2 pb-2">
-                  <button
-                    type="button"
-                    disabled={sending || !draft.trim()}
-                    onClick={send}
-                    data-testid="composer-send"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#004E91] px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#003A6E] disabled:opacity-40"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Send
-                  </button>
+
+                {notice ? (
+                  <p className="shrink-0 bg-emerald-50 px-4 py-1.5 text-[12px] text-emerald-800">
+                    {notice}
+                  </p>
+                ) : null}
+
+                <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6">
+                  <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-slate-50/50 shadow-sm focus-within:border-[#004E91]/40 focus-within:ring-2 focus-within:ring-[#004E91]/10">
+                    <div className="flex items-center gap-1 border-b border-slate-100 px-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setComposerMode("reply")}
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 text-[12px] font-medium",
+                          composerMode === "reply"
+                            ? "bg-white text-[#004E91] shadow-sm"
+                            : "text-slate-500"
+                        )}
+                      >
+                        Reply
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setComposerMode("note")}
+                        data-testid="composer-note"
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 text-[12px] font-medium",
+                          composerMode === "note"
+                            ? "bg-white text-amber-700 shadow-sm"
+                            : "text-slate-500"
+                        )}
+                      >
+                        Note
+                      </button>
+                      <div className="ml-auto flex items-center gap-1">
+                        <IconBtn
+                          title="Templates"
+                          onClick={() => setShowTemplates(true)}
+                          testId="composer-templates"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                        </IconBtn>
+                        <IconBtn
+                          title="AI suggest"
+                          onClick={aiSuggest}
+                          testId="ai-suggest"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                        </IconBtn>
+                      </div>
+                    </div>
+                    <textarea
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      data-testid="composer-input"
+                      rows={3}
+                      placeholder={
+                        composerMode === "note"
+                          ? "Write an internal note…"
+                          : "Write a reply…"
+                      }
+                      className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
+                    />
+                    <div className="flex justify-end px-2 pb-2">
+                      <button
+                        type="button"
+                        disabled={sending || !draft.trim()}
+                        onClick={send}
+                        data-testid="composer-send"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#004E91] px-3.5 py-1.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#003A6E] disabled:opacity-40"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        Send
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {/* Details drawer — sits beside conversation, below header */}
+              {detailsOpen ? (
+                <aside
+                  className="flex w-full max-w-full shrink-0 flex-col border-l border-slate-200/80 bg-white sm:w-[320px]"
+                  data-testid="details-panel"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+                    <h3 className="text-sm font-semibold text-[#0f1c2e]">
+                      Details
+                    </h3>
+                    <button
+                      type="button"
+                      data-testid="details-close"
+                      onClick={() => setDetailsOpen(false)}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 hover:text-slate-700"
+                      aria-label="Close details"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-sm">
+                    <section>
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                        Customer
+                      </p>
+                      <p className="mt-1 font-medium text-[#0f1c2e]">
+                        {conv.display_name}
+                      </p>
+                      <p className="text-slate-500">
+                        {ticket.masked_phone || "—"}
+                      </p>
+                      <p className="text-slate-500">
+                        {ticket.masked_email || "—"}
+                      </p>
+                    </section>
+
+                    <section className="space-y-3" data-testid="details-fields">
+                      <FieldSelect
+                        label="Stage"
+                        value={ticket.stage_name}
+                        onChange={(v) => patchTicket({ stage_name: v })}
+                        options={teamStages.map((s) => [s.name, s.name])}
+                      />
+                      <FieldSelect
+                        label="Priority"
+                        value={String(ticket.priority)}
+                        onChange={(v) =>
+                          patchTicket({ priority: Number(v) })
+                        }
+                        options={[0, 1, 2, 3].map((p) => [
+                          String(p),
+                          priorityLabel(p),
+                        ])}
+                      />
+                      <FieldSelect
+                        label="Assignee"
+                        value={ticket.user_id ? String(ticket.user_id) : ""}
+                        onChange={(v) => {
+                          const id = Number(v);
+                          const agent = meta?.agents.find((a) => a.id === id);
+                          patchTicket({
+                            user_id: id || false,
+                            user_name: agent?.name || false,
+                          });
+                        }}
+                        options={[
+                          ["", "Unassigned"],
+                          ...(meta?.agents || []).map(
+                            (a) => [String(a.id), a.name] as [string, string]
+                          ),
+                        ]}
+                      />
+                      <FieldSelect
+                        label="Team"
+                        value={ticket.team_name}
+                        onChange={(v) => {
+                          const team = meta?.teams.find((t) => t.name === v);
+                          if (team)
+                            patchTicket({
+                              team_id: team.id,
+                              team_name: team.name,
+                            });
+                        }}
+                        options={(meta?.teams || []).map((t) => [
+                          t.name,
+                          t.name,
+                        ])}
+                      />
+                    </section>
+
+                    <section data-testid="tags-section">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                        Tags
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {ticket.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[12px] text-[#004E91]"
+                          >
+                            {t}
+                            <button
+                              type="button"
+                              className="ml-1 opacity-50"
+                              onClick={() => removeTag(t)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="add-tag"
+                        onClick={() => setTagPickerOpen((v) => !v)}
+                        className="mt-2 rounded-xl border border-dashed border-slate-300 px-3 py-1.5 text-[12px] font-medium text-[#004E91] hover:border-[#004E91]/40 hover:bg-[#EFF6FF]"
+                      >
+                        + Add tag
+                      </button>
+                      {tagPickerOpen ? (
+                        <div
+                          className="mt-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"
+                          data-testid="tag-picker"
+                        >
+                          <input
+                            value={tagQuery}
+                            onChange={(e) => setTagQuery(e.target.value)}
+                            placeholder="Search tags…"
+                            data-testid="tag-search"
+                            className="mb-2 h-8 w-full rounded-lg border border-slate-200 px-2 text-[13px] outline-none focus:border-[#004E91]/40"
+                            autoFocus
+                          />
+                          <div className="max-h-48 space-y-2 overflow-y-auto">
+                            {filteredTagGroups.map(([group, tags]) => (
+                              <div key={group}>
+                                <p className="px-1 text-[10px] uppercase tracking-wide text-slate-400">
+                                  {group}
+                                </p>
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {tags.map((t) => (
+                                    <button
+                                      key={t.name}
+                                      type="button"
+                                      className={cn(
+                                        "rounded-lg border px-2 py-0.5 text-[11px]",
+                                        ticket.tags.includes(t.name)
+                                          ? "border-[#004E91]/30 bg-[#EFF6FF] text-[#004E91]"
+                                          : "border-slate-200 hover:bg-slate-50"
+                                      )}
+                                      onClick={() => addTag(t.name)}
+                                    >
+                                      {t.canonical || t.name}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </section>
+
+                    {ticket.sla_policies?.length ? (
+                      <section>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                          SLA
+                        </p>
+                        <ul className="mt-2 space-y-2">
+                          {ticket.sla_policies.map((p) => (
+                            <li
+                              key={p.name}
+                              className="rounded-xl bg-slate-50 px-3 py-2"
+                            >
+                              <div className="flex justify-between gap-2">
+                                <span className="text-[13px]">{p.name}</span>
+                                <span className="text-[11px] uppercase text-slate-500">
+                                  {p.status}
+                                </span>
+                              </div>
+                              {p.deadline ? (
+                                <p className="mt-0.5 text-[11px] text-slate-400">
+                                  {formatIst(p.deadline)}
+                                </p>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null}
+
+                    {(ticket.linked_orders || []).length ? (
+                      <section>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                          Orders
+                        </p>
+                        <ul className="mt-2 space-y-1.5">
+                          {ticket.linked_orders.map((o, i) => (
+                            <li
+                              key={i}
+                              className="rounded-xl bg-slate-50 px-3 py-2 text-[13px]"
+                            >
+                              {o.name}
+                              {o.state ? ` · ${o.state}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null}
+
+                    <section data-testid="linked-tickets">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                        Tickets
+                      </p>
+                      <ul className="mt-2 space-y-1.5 text-[13px]">
+                        <li>
+                          <button
+                            type="button"
+                            className="w-full rounded-xl bg-[#EFF6FF] px-3 py-2 text-left"
+                            onClick={() =>
+                              setSelectedId(`t-${ticket.id}`)
+                            }
+                          >
+                            #{ticket.ticket_ref} · {ticket.stage_name} ·{" "}
+                            {ticket.clean_subject}
+                            <span className="mt-0.5 block text-[10px] text-[#004E91]">
+                              Current
+                            </span>
+                          </button>
+                        </li>
+                        {relatedTickets.map((t) => (
+                          <li key={t.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(`t-${t.id}`);
+                                setTab("all");
+                              }}
+                              className="w-full rounded-xl bg-slate-50 px-3 py-2 text-left hover:bg-slate-100"
+                            >
+                              #{t.ticket_ref} · {t.stage_name} ·{" "}
+                              {t.clean_subject}
+                            </button>
+                          </li>
+                        ))}
+                        {!relatedTickets.length ? (
+                          <li className="px-1 text-[12px] text-slate-400">
+                            No other tickets for this customer
+                          </li>
+                        ) : null}
+                      </ul>
+                    </section>
+
+                    <section data-testid="linked-whatsapp">
+                      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                        WhatsApp chats
+                      </p>
+                      <ul className="mt-2 space-y-1.5 text-[13px]">
+                        {(conv.chats || []).length === 0 ? (
+                          <li className="px-1 text-[12px] text-slate-400">
+                            None linked
+                          </li>
+                        ) : (
+                          conv.chats.map((c) => (
+                            <li key={c.id}>
+                              <button
+                                type="button"
+                                onClick={() => setWaPreview(c)}
+                                className="w-full rounded-xl bg-slate-50 px-3 py-2 text-left hover:bg-slate-100"
+                              >
+                                <p className="font-medium text-[#0f1c2e]">
+                                  {c.account_label} ·{" "}
+                                  {c.chat_status.replace(/_/g, " ")}
+                                  {c.session_count && c.session_count > 1
+                                    ? ` · ${c.session_count} sessions`
+                                    : ""}
+                                </p>
+                                <p className="truncate text-[11px] text-slate-500">
+                                  {c.label ||
+                                    `${c.preview || "—"} · ${
+                                      c.last_message_at
+                                        ? relativeTime(c.last_message_at)
+                                        : ""
+                                    }`}
+                                </p>
+                              </button>
+                            </li>
+                          ))
+                        )}
+                      </ul>
+                    </section>
+                  </div>
+                </aside>
+              ) : null}
             </div>
           </>
         )}
       </div>
 
-      {/* Details drawer */}
-      {detailsOpen && conv ? (
-        <aside
-          className="flex w-full shrink-0 flex-col border-l border-slate-200/80 bg-white md:w-[320px]"
-          data-testid="details-panel"
-        >
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <h3 className="text-sm font-semibold text-[#0f1c2e]">Details</h3>
-            <button type="button" onClick={() => setDetailsOpen(false)}>
-              <X className="h-4 w-4 text-slate-400" />
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 text-sm">
-            <section>
-              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                Customer
-              </p>
-              <p className="mt-1 font-medium text-[#0f1c2e]">{conv.display_name}</p>
-              <p className="text-slate-500">
-                {ticket?.masked_phone || chat?.masked_phone || "—"}
-              </p>
-              <p className="text-slate-500">{ticket?.masked_email || chat?.account_label}</p>
-            </section>
-
-            {ticket ? (
-              <section>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                  Stage
+      {/* WA side preview */}
+      {waPreview ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
+          <div
+            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            data-testid="wa-preview-modal"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div>
+                <h3 className="font-semibold text-[#0f1c2e]">
+                  {waPreview.display_name}
+                </h3>
+                <p className="text-[12px] text-slate-500">
+                  {waPreview.account_label} · {waPreview.masked_phone}
+                  {waPreview.session_count && waPreview.session_count > 1
+                    ? ` · ${waPreview.session_count} sessions`
+                    : ""}
                 </p>
-                <select
-                  value={ticket.stage_name}
-                  onChange={(e) => patchTicket({ stage_name: e.target.value })}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px]"
-                >
-                  {teamStages.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={ticket.priority}
-                  onChange={(e) => patchTicket({ priority: Number(e.target.value) })}
-                  className="mt-2 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px]"
-                >
-                  {[0, 1, 2, 3].map((p) => (
-                    <option key={p} value={p}>
-                      {priorityLabel(p)}
-                    </option>
-                  ))}
-                </select>
-              </section>
-            ) : null}
-
-            {ticket?.sla_policies?.length ? (
-              <section>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                  SLA
-                </p>
-                <ul className="mt-2 space-y-2">
-                  {ticket.sla_policies.map((p) => (
-                    <li key={p.name} className="rounded-xl bg-slate-50 px-3 py-2">
-                      <div className="flex justify-between gap-2">
-                        <span className="text-[13px]">{p.name}</span>
-                        <span className="text-[11px] uppercase text-slate-500">
-                          {p.status}
-                        </span>
-                      </div>
-                      {p.deadline ? (
-                        <p className="mt-0.5 text-[11px] text-slate-400">
-                          {formatIst(p.deadline)}
-                        </p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-
-            <section>
-              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                Tags
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {(ticket?.tags || chat?.tags || []).map((t) => (
-                  <span
-                    key={t}
-                    className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[12px] text-[#004E91]"
-                  >
-                    {t}
-                    {ticket ? (
-                      <button
-                        type="button"
-                        className="ml-1 opacity-50"
-                        onClick={() =>
-                          patchTicket({
-                            tags: ticket.tags.filter((x) => x !== t),
-                          })
-                        }
-                      >
-                        ×
-                      </button>
-                    ) : null}
-                  </span>
-                ))}
               </div>
-              {ticket ? (
-                <details className="mt-2">
-                  <summary className="cursor-pointer text-[12px] text-[#004E91]">
-                    Add tag
-                  </summary>
-                  <div className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-                    {tagGroups.map(([group, tags]) => (
-                      <div key={group}>
-                        <p className="text-[10px] uppercase text-slate-400">{group}</p>
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {tags.map((t) => (
-                            <button
-                              key={t.name}
-                              type="button"
-                              className="rounded-lg border border-slate-200 px-2 py-0.5 text-[11px] hover:bg-slate-50"
-                              onClick={() => {
-                                if (!ticket.tags.includes(t.name)) {
-                                  patchTicket({ tags: [...ticket.tags, t.name] });
-                                }
-                              }}
-                            >
-                              {t.canonical || t.name}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
-            </section>
-
-            {(ticket?.linked_orders || []).length ? (
-              <section>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                  Orders
-                </p>
-                <ul className="mt-2 space-y-1.5">
-                  {ticket!.linked_orders.map((o, i) => (
-                    <li key={i} className="rounded-xl bg-slate-50 px-3 py-2 text-[13px]">
-                      {o.name}
-                      {o.state ? ` · ${o.state}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-
-            {conv.chats.length || conv.tickets.length > 1 ? (
-              <section>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                  Linked
-                </p>
-                <ul className="mt-2 space-y-1.5 text-[13px]">
-                  {conv.tickets.map((t) => (
-                    <li key={t.id} className="rounded-xl bg-slate-50 px-3 py-2">
-                      Ticket #{t.ticket_ref} · {t.stage_name}
-                    </li>
-                  ))}
-                  {conv.chats.map((c) => (
-                    <li key={c.id} className="rounded-xl bg-slate-50 px-3 py-2">
-                      WhatsApp · {c.account_label} · {c.chat_status.replace(/_/g, " ")}
-                      {c.link_candidates?.[0] ? (
-                        <span className="block text-[11px] text-slate-400">
-                          {(c.link_candidates[0].reasons || []).join(" · ")}
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="rounded-xl bg-[#004E91] px-3 py-1.5 text-[12px] font-semibold text-white"
+                  onClick={() => router.push(`/whatsapp?id=${waPreview.id}`)}
+                >
+                  Open in WhatsApp
+                </button>
+                <button type="button" onClick={() => setWaPreview(null)}>
+                  <X className="h-4 w-4 text-slate-400" />
+                </button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-[#ECE5DD] p-4 text-[13px]">
+              <p className="rounded-xl bg-white/80 px-3 py-2 text-slate-600">
+                {waPreview.preview || "Open in WhatsApp to read the full thread."}
+              </p>
+            </div>
           </div>
-        </aside>
+        </div>
       ) : null}
 
-      {/* Templates modal */}
       {showTemplates ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
           <div className="max-h-[80vh] w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
@@ -998,7 +1271,10 @@ export function InboxApp() {
                 <X className="h-4 w-4 text-slate-400" />
               </button>
             </div>
-            <div className="max-h-[60vh] overflow-y-auto p-2" data-testid="template-picker">
+            <div
+              className="max-h-[60vh] overflow-y-auto p-2"
+              data-testid="template-picker"
+            >
               {(meta?.mail_templates || []).map((t) => (
                 <button
                   key={t.id}
@@ -1012,25 +1288,11 @@ export function InboxApp() {
                   <p className="text-sm font-medium">{t.name}</p>
                 </button>
               ))}
-              {(meta?.canned_responses || []).slice(0, 12).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="mb-1 w-full rounded-xl px-3 py-2 text-left text-[13px] hover:bg-slate-50"
-                  onClick={() => {
-                    setDraft((d) => (d ? d + "\n" : "") + c.substitution);
-                    setShowTemplates(false);
-                  }}
-                >
-                  /{c.source}
-                </button>
-              ))}
             </div>
           </div>
         </div>
       ) : null}
 
-      {/* Command palette */}
       {cmdOpen ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-[15vh] backdrop-blur-[1px]">
           <div
@@ -1040,12 +1302,23 @@ export function InboxApp() {
             <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2.5">
               <Command className="h-4 w-4 text-slate-400" />
               <span className="text-sm text-slate-500">Quick actions</span>
-              <button type="button" className="ml-auto" onClick={() => setCmdOpen(false)}>
+              <button
+                type="button"
+                className="ml-auto"
+                onClick={() => setCmdOpen(false)}
+              >
                 <X className="h-4 w-4 text-slate-400" />
               </button>
             </div>
             <div className="p-2">
               {[
+                {
+                  label: "Add tag",
+                  run: () => {
+                    setDetailsOpen(true);
+                    setTagPickerOpen(true);
+                  },
+                },
                 {
                   label: "Mark solved",
                   run: () => ticket && patchTicket({ stage_name: "Solved" }),
@@ -1053,20 +1326,11 @@ export function InboxApp() {
                 {
                   label: "Assign to me",
                   run: () =>
-                    ticket
-                      ? patchTicket({
-                          user_id: meta?.session.agentId,
-                          user_name: meta?.session.displayName,
-                        })
-                      : chatAction({ action: "assign_me" }),
-                },
-                {
-                  label: "Create ticket from chat",
-                  run: () => chat && chatAction({ action: "create_ticket" }),
-                },
-                {
-                  label: "Close WhatsApp chat",
-                  run: () => chat && chatAction({ action: "close" }),
+                    ticket &&
+                    patchTicket({
+                      user_id: meta?.session.agentId,
+                      user_name: meta?.session.displayName,
+                    }),
                 },
                 {
                   label: "Toggle details",
@@ -1099,20 +1363,66 @@ function ChannelIcon({ channel }: { channel: string }) {
   return <Mail className="h-3.5 w-3.5 text-slate-400" />;
 }
 
-function StatusDot({ status }: { status: SimpleStatus }) {
+function FieldSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: [string, string][];
+}) {
   return (
-    <span
-      className={cn(
-        "rounded-full px-2 py-0.5 text-[11px] font-medium",
-        status === "needs_reply"
-          ? "bg-[#EFF6FF] text-[#004E91]"
-          : status === "waiting"
-            ? "bg-slate-100 text-slate-600"
-            : "bg-emerald-50 text-emerald-700"
-      )}
-    >
-      {statusLabel(status)}
-    </span>
+    <label className="block">
+      <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+        {label}
+      </span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1.5 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px]"
+      >
+        {options.map(([v, l]) => (
+          <option key={`${label}-${v}`} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function LabeledSelect({
+  label,
+  value,
+  onChange,
+  options,
+  testId,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: [string, string][];
+  testId?: string;
+}) {
+  return (
+    <label className="hidden items-center gap-1.5 sm:flex" title={label}>
+      <span className="sr-only">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        data-testid={testId}
+        className="max-w-[180px] rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-[12px]"
+      >
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

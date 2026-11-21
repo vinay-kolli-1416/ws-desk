@@ -169,7 +169,7 @@ export function DashboardView() {
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
             <h2 className="text-sm font-semibold text-[#0f1c2e]">WhatsApp</h2>
             <p className="mt-4 text-sm text-slate-600">
-              Needs reply <strong className="text-[#0f1c2e]">{data.waNeedsReply}</strong>
+              Needs Reply <strong className="text-[#0f1c2e]">{data.waNeedsReply}</strong>
               <span className="mx-2 text-slate-300">·</span>
               Missed <strong className="text-[#0f1c2e]">{data.waMissed}</strong>
             </p>

@@ -14,7 +14,12 @@ export async function GET(req: Request) {
   }
   const url = new URL(req.url);
   const tab = url.searchParams.get("tab") || "New";
-  const teamName = url.searchParams.get("team") || undefined;
+  const meta = getMeta();
+  const team =
+    meta.teams.find((t) => t.name === url.searchParams.get("team")) ||
+    meta.teams.find((t) => t.name === "Customer Care") ||
+    meta.teams[0];
+  const teamName = team?.name;
   const all = buildTicketInbox(listTickets(), session);
   const items = filterInboxRows(all, tab, {
     q: url.searchParams.get("q") || undefined,
@@ -26,24 +31,22 @@ export async function GET(req: Request) {
     channel: url.searchParams.get("channel") || undefined,
   });
 
-  const meta = getMeta();
-  const team =
-    meta.teams.find((t) => t.name === teamName) ||
-    meta.teams.find((t) => t.name === "Customer Care") ||
-    meta.teams[0];
   const openStages = meta.stages
     .filter((s) => !s.fold && (!team || s.team_ids.includes(team.id)))
     .sort((a, b) => a.sequence - b.sequence)
     .map((s) => s.name);
+  const scoped = all.filter(
+    (r) => !team || r.team_id === team.id || r.team_name === team.name
+  );
   const closedStages = meta.stages
     .filter((s) => s.fold && (!team || s.team_ids.includes(team.id)))
     .sort((a, b) => a.sequence - b.sequence)
-    .map((s) => ({ name: s.name, count: all.filter((r) => r.stage_name === s.name).length }));
+    .map((s) => ({
+      name: s.name,
+      count: scoped.filter((r) => r.stage_name === s.name).length,
+    }));
 
-  const scoped = teamName
-    ? all.filter((r) => r.team_name === teamName)
-    : all.filter((r) => !team || r.team_id === team?.id || r.team_name === team?.name);
-  const counts = stageCounts(teamName || team ? scoped : all, openStages);
+  const counts = stageCounts(scoped, openStages);
 
   return NextResponse.json({
     items,

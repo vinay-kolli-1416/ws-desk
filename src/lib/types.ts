@@ -241,12 +241,15 @@ export interface WaAccount {
 export interface TicketPatch {
   stage_name?: string;
   stage_id?: number;
+  stage_fold?: boolean;
   user_id?: number | false;
   user_name?: string | false;
   priority?: Priority;
   tags?: string[];
   name?: string;
   clean_subject?: string;
+  team_id?: number;
+  team_name?: string;
 }
 
 export interface ChatPatch {

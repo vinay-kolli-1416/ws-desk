@@ -4,11 +4,10 @@ Calm Linear/Front-style Customer Care demo. `ODOO_WRITE_ENABLED=false` — chang
 
 ## What you get
 
-- **Inbox** — email tickets by default (WhatsApp-origin tickets may appear with an icon); Needs reply / Waiting / Done; Filter; Details; ⌘K
-- **WhatsApp** — dedicated chats workspace; Needs reply / Waiting / Missed / Closed; Main | APS; linked-ticket chip; template picker when the 24h window is closed
-- **Dashboard** — four KPIs + one chart; leads see team, agents see personal only
-
-Demo actions: reply, note, templates, stage, assign, create/link ticket, close chat.
+- **Inbox** — email tickets by default (WhatsApp-origin tickets may appear with an icon). Tabs use real Odoo helpdesk stages for Customer Care: New, In Progress, Follow-Up Pending Customer, Follow-Up Pending Internal, On Hold, Return & Refund, plus Closed (Solved / Closed / Converted / Cancelled / Merged).
+- **WhatsApp** — one conversation per customer per number (Main / APS), sessions merged with dividers. Tabs use Odoo console states: Needs Reply, Waiting on Customer, Missed, Bot Handling, Closed.
+- **Details** — Stage / Priority / Assignee / Team labels, searchable Tags, Tickets + WhatsApp chats linked sections.
+- **Dashboard** — four KPIs + chart; leads see team, agents see personal only.
 
 ## Run
 
