@@ -28,7 +28,11 @@ export async function GET(req: Request) {
   const teamName = team?.name;
 
   const allTickets = listTickets();
-  const scopeCounts = ticketScopeCounts(allTickets, session);
+  // Scope badges use the same Customer Care team filter as the list defaults
+  const teamTickets = allTickets.filter(
+    (t) => !team || t.team_id === team.id || t.team_name === team?.name
+  );
+  const scopeCounts = ticketScopeCounts(teamTickets, session);
   const scopedTickets = scopeTicketsByView(allTickets, session, scope);
   const all = buildTicketInbox(scopedTickets, session);
   const items = filterInboxRows(all, tab, {

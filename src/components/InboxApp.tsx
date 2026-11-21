@@ -777,37 +777,61 @@ export function InboxApp() {
                   </p>
                 </div>
 
-                <LabeledSelect
-                  label="Stage"
-                  value={ticket.stage_name}
-                  onChange={(v) => patchTicket({ stage_name: v })}
-                  testId="status-select"
-                  disabled={readOnly}
-                  options={teamStages.map((s) => [s.name, s.name])}
-                />
+                {readOnly ? (
+                  <>
+                    <span
+                      className="hidden rounded-full bg-slate-100 px-2.5 py-1 text-[12px] text-slate-600 sm:inline"
+                      data-testid="status-readonly"
+                    >
+                      {ticket.stage_name}
+                    </span>
+                    <span
+                      className="hidden max-w-[120px] truncate rounded-full bg-slate-100 px-2.5 py-1 text-[12px] text-slate-600 sm:inline"
+                      data-testid="assign-readonly"
+                      title={
+                        typeof ticket.user_name === "string"
+                          ? ticket.user_name
+                          : "Unassigned"
+                      }
+                    >
+                      {typeof ticket.user_name === "string"
+                        ? ticket.user_name.split(/\s+/)[0]
+                        : "Unassigned"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <LabeledSelect
+                      label="Stage"
+                      value={ticket.stage_name}
+                      onChange={(v) => patchTicket({ stage_name: v })}
+                      testId="status-select"
+                      options={teamStages.map((s) => [s.name, s.name])}
+                    />
 
-                <select
-                  value={ticket.user_id || ""}
-                  disabled={readOnly}
-                  onChange={(e) => {
-                    const id = Number(e.target.value);
-                    const agent = meta?.agents.find((a) => a.id === id);
-                    patchTicket({
-                      user_id: id || false,
-                      user_name: agent?.name || false,
-                    });
-                  }}
-                  data-testid="assign-select"
-                  className="h-8 max-w-[120px] rounded-full border border-slate-200 bg-white px-2 text-[12px] disabled:opacity-50"
-                  title="Assignee"
-                >
-                  <option value="">Assignee</option>
-                  {meta?.agents.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.first_name}
-                    </option>
-                  ))}
-                </select>
+                    <select
+                      value={ticket.user_id || ""}
+                      onChange={(e) => {
+                        const id = Number(e.target.value);
+                        const agent = meta?.agents.find((a) => a.id === id);
+                        patchTicket({
+                          user_id: id || false,
+                          user_name: agent?.name || false,
+                        });
+                      }}
+                      data-testid="assign-select"
+                      className="h-8 max-w-[120px] rounded-full border border-slate-200 bg-white px-2 text-[12px]"
+                      title="Assignee"
+                    >
+                      <option value="">Assignee</option>
+                      {meta?.agents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.first_name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
 
                 <button
                   type="button"
@@ -835,32 +859,42 @@ export function InboxApp() {
                   </button>
                   {menuOpen ? (
                     <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
-                      <MenuItem
-                        onClick={() => {
-                          setDetailsOpen(true);
-                          setTagPickerOpen(true);
-                          setMenuOpen(false);
-                        }}
-                      >
-                        Add tag…
-                      </MenuItem>
-                      <MenuItem onClick={() => patchTicket({ stage_name: "Solved" })}>
-                        Mark solved
-                      </MenuItem>
-                      <MenuItem
-                        onClick={() => patchTicket({ stage_name: "Cancelled" })}
-                      >
-                        Cancel ticket
-                      </MenuItem>
-                      <MenuItem
-                        onClick={() => {
-                          const target = prompt("Merge into ticket id?");
-                          if (target)
-                            patchTicket({ merge_into: Number(target) });
-                        }}
-                      >
-                        Merge into…
-                      </MenuItem>
+                      {!readOnly ? (
+                        <>
+                          <MenuItem
+                            onClick={() => {
+                              setDetailsOpen(true);
+                              setTagPickerOpen(true);
+                              setMenuOpen(false);
+                            }}
+                          >
+                            Add tag…
+                          </MenuItem>
+                          <MenuItem
+                            onClick={() =>
+                              patchTicket({ stage_name: "Solved" })
+                            }
+                          >
+                            Mark solved
+                          </MenuItem>
+                          <MenuItem
+                            onClick={() =>
+                              patchTicket({ stage_name: "Cancelled" })
+                            }
+                          >
+                            Cancel ticket
+                          </MenuItem>
+                          <MenuItem
+                            onClick={() => {
+                              const target = prompt("Merge into ticket id?");
+                              if (target)
+                                patchTicket({ merge_into: Number(target) });
+                            }}
+                          >
+                            Merge into…
+                          </MenuItem>
+                        </>
+                      ) : null}
                       <MenuItem onClick={() => setShowSystem((v) => !v)}>
                         {showSystem ? "Hide" : "Show"} system activity
                       </MenuItem>
@@ -880,26 +914,30 @@ export function InboxApp() {
                     className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[11px] text-[#004E91]"
                   >
                     {t}
-                    <button
-                      type="button"
-                      className="opacity-50 hover:opacity-100"
-                      onClick={() => removeTag(t)}
-                    >
-                      ×
-                    </button>
+                    {!readOnly ? (
+                      <button
+                        type="button"
+                        className="opacity-50 hover:opacity-100"
+                        onClick={() => removeTag(t)}
+                      >
+                        ×
+                      </button>
+                    ) : null}
                   </span>
                 ))}
-                <button
-                  type="button"
-                  data-testid="header-add-tag"
-                  onClick={() => {
-                    setDetailsOpen(true);
-                    setTagPickerOpen(true);
-                  }}
-                  className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-500 hover:border-[#004E91] hover:text-[#004E91]"
-                >
-                  + Tag
-                </button>
+                {!readOnly ? (
+                  <button
+                    type="button"
+                    data-testid="header-add-tag"
+                    onClick={() => {
+                      setDetailsOpen(true);
+                      setTagPickerOpen(true);
+                    }}
+                    className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-500 hover:border-[#004E91] hover:text-[#004E91]"
+                  >
+                    + Tag
+                  </button>
+                ) : null}
               </div>
             </header>
 
@@ -911,6 +949,14 @@ export function InboxApp() {
                   data-testid="timeline"
                 >
                   <div className="mx-auto flex max-w-2xl flex-col gap-3">
+                    {timeline.length === 0 ? (
+                      <p
+                        className="py-12 text-center text-[13px] text-slate-400"
+                        data-testid="timeline-empty"
+                      >
+                        No messages on this ticket yet
+                      </p>
+                    ) : null}
                     {timeline.map((m) => {
                       if (m.is_system) {
                         return (
@@ -926,6 +972,7 @@ export function InboxApp() {
                       return (
                         <div
                           key={m.id}
+                          data-testid="timeline-message"
                           className={cn(
                             "max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed shadow-sm",
                             m.internal
@@ -1095,61 +1142,81 @@ export function InboxApp() {
                     </section>
 
                     <section className="space-y-3" data-testid="details-fields">
-                      <FieldSelect
-                        label="Stage"
-                        value={ticket.stage_name}
-                        disabled={readOnly}
-                        onChange={(v) => patchTicket({ stage_name: v })}
-                        options={teamStages.map((s) => [s.name, s.name])}
-                      />
-                      <FieldSelect
-                        label="Priority"
-                        value={String(ticket.priority)}
-                        disabled={readOnly}
-                        onChange={(v) =>
-                          patchTicket({ priority: Number(v) })
-                        }
-                        options={[0, 1, 2, 3].map((p) => [
-                          String(p),
-                          priorityLabel(p),
-                        ])}
-                      />
-                      <FieldSelect
-                        label="Assignee"
-                        value={ticket.user_id ? String(ticket.user_id) : ""}
-                        disabled={readOnly}
-                        onChange={(v) => {
-                          const id = Number(v);
-                          const agent = meta?.agents.find((a) => a.id === id);
-                          patchTicket({
-                            user_id: id || false,
-                            user_name: agent?.name || false,
-                          });
-                        }}
-                        options={[
-                          ["", "Unassigned"],
-                          ...(meta?.agents || []).map(
-                            (a) => [String(a.id), a.name] as [string, string]
-                          ),
-                        ]}
-                      />
-                      <FieldSelect
-                        label="Team"
-                        value={ticket.team_name}
-                        disabled={readOnly}
-                        onChange={(v) => {
-                          const team = meta?.teams.find((t) => t.name === v);
-                          if (team)
-                            patchTicket({
-                              team_id: team.id,
-                              team_name: team.name,
-                            });
-                        }}
-                        options={(meta?.teams || []).map((t) => [
-                          t.name,
-                          t.name,
-                        ])}
-                      />
+                      {readOnly ? (
+                        <>
+                          <FieldReadout label="Stage" value={ticket.stage_name} />
+                          <FieldReadout
+                            label="Priority"
+                            value={priorityLabel(ticket.priority)}
+                          />
+                          <FieldReadout
+                            label="Assignee"
+                            value={
+                              typeof ticket.user_name === "string"
+                                ? ticket.user_name
+                                : "Unassigned"
+                            }
+                          />
+                          <FieldReadout label="Team" value={ticket.team_name} />
+                        </>
+                      ) : (
+                        <>
+                          <FieldSelect
+                            label="Stage"
+                            value={ticket.stage_name}
+                            onChange={(v) => patchTicket({ stage_name: v })}
+                            options={teamStages.map((s) => [s.name, s.name])}
+                          />
+                          <FieldSelect
+                            label="Priority"
+                            value={String(ticket.priority)}
+                            onChange={(v) =>
+                              patchTicket({ priority: Number(v) })
+                            }
+                            options={[0, 1, 2, 3].map((p) => [
+                              String(p),
+                              priorityLabel(p),
+                            ])}
+                          />
+                          <FieldSelect
+                            label="Assignee"
+                            value={ticket.user_id ? String(ticket.user_id) : ""}
+                            onChange={(v) => {
+                              const id = Number(v);
+                              const agent = meta?.agents.find(
+                                (a) => a.id === id
+                              );
+                              patchTicket({
+                                user_id: id || false,
+                                user_name: agent?.name || false,
+                              });
+                            }}
+                            options={[
+                              ["", "Unassigned"],
+                              ...(meta?.agents || []).map(
+                                (a) =>
+                                  [String(a.id), a.name] as [string, string]
+                              ),
+                            ]}
+                          />
+                          <FieldSelect
+                            label="Team"
+                            value={ticket.team_name}
+                            onChange={(v) => {
+                              const team = meta?.teams.find((t) => t.name === v);
+                              if (team)
+                                patchTicket({
+                                  team_id: team.id,
+                                  team_name: team.name,
+                                });
+                            }}
+                            options={(meta?.teams || []).map((t) => [
+                              t.name,
+                              t.name,
+                            ])}
+                          />
+                        </>
+                      )}
                     </section>
 
                     <section data-testid="tags-section">
@@ -1163,16 +1230,22 @@ export function InboxApp() {
                             className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[12px] text-[#004E91]"
                           >
                             {t}
-                            <button
-                              type="button"
-                              className="ml-1 opacity-50"
-                              onClick={() => removeTag(t)}
-                            >
-                              ×
-                            </button>
+                            {!readOnly ? (
+                              <button
+                                type="button"
+                                className="ml-1 opacity-50"
+                                onClick={() => removeTag(t)}
+                              >
+                                ×
+                              </button>
+                            ) : null}
                           </span>
                         ))}
+                        {ticket.tags.length === 0 ? (
+                          <span className="text-[12px] text-slate-400">—</span>
+                        ) : null}
                       </div>
+                      {!readOnly ? (
                       <button
                         type="button"
                         data-testid="add-tag"
@@ -1181,7 +1254,8 @@ export function InboxApp() {
                       >
                         + Add tag
                       </button>
-                      {tagPickerOpen ? (
+                      ) : null}
+                      {!readOnly && tagPickerOpen ? (
                         <div
                           className="mt-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"
                           data-testid="tag-picker"
@@ -1451,31 +1525,42 @@ export function InboxApp() {
             </div>
             <div className="p-2">
               {[
-                {
-                  label: "Add tag",
-                  run: () => {
-                    setDetailsOpen(true);
-                    setTagPickerOpen(true);
-                  },
-                },
-                {
-                  label: "Mark solved",
-                  run: () => ticket && patchTicket({ stage_name: "Solved" }),
-                },
-                {
-                  label: "Assign to me",
-                  run: () =>
-                    ticket &&
-                    patchTicket({
-                      user_id: meta?.session.agentId,
-                      user_name: meta?.session.displayName,
-                    }),
-                },
+                !readOnly
+                  ? {
+                      label: "Add tag",
+                      run: () => {
+                        setDetailsOpen(true);
+                        setTagPickerOpen(true);
+                      },
+                    }
+                  : null,
+                !readOnly
+                  ? {
+                      label: "Mark solved",
+                      run: () =>
+                        ticket && patchTicket({ stage_name: "Solved" }),
+                    }
+                  : null,
+                !readOnly
+                  ? {
+                      label: "Assign to me",
+                      run: () =>
+                        ticket &&
+                        patchTicket({
+                          user_id: meta?.session.agentId,
+                          user_name: meta?.session.displayName,
+                        }),
+                    }
+                  : null,
                 {
                   label: "Toggle details",
                   run: () => setDetailsOpen((v) => !v),
                 },
-              ].map((a) => (
+              ]
+                .filter(
+                  (a): a is { label: string; run: () => void } => a != null
+                )
+                .map((a) => (
                 <button
                   key={a.label}
                   type="button"
@@ -1502,18 +1587,27 @@ function ChannelIcon({ channel }: { channel: string }) {
   return <Mail className="h-3.5 w-3.5 text-slate-400" />;
 }
 
+function FieldReadout({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+        {label}
+      </p>
+      <p className="mt-1.5 text-[13px] text-slate-800">{value || "—"}</p>
+    </div>
+  );
+}
+
 function FieldSelect({
   label,
   value,
   onChange,
   options,
-  disabled,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: [string, string][];
-  disabled?: boolean;
 }) {
   return (
     <label className="block">
@@ -1522,9 +1616,8 @@ function FieldSelect({
       </span>
       <select
         value={value}
-        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1.5 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px] disabled:opacity-50"
+        className="mt-1.5 w-full rounded-xl border border-slate-200 px-2 py-2 text-[13px]"
       >
         {options.map(([v, l]) => (
           <option key={`${label}-${v}`} value={v}>

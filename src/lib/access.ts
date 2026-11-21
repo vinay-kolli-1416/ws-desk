@@ -55,11 +55,16 @@ export function scopeTicketsByView(
   return tickets;
 }
 
+/**
+ * Tab badge counts match each scope's default stage filter:
+ * My / All → Open (!stage_fold); Support → all mentioned (open + closed).
+ */
 export function ticketScopeCounts(tickets: Ticket[], session: SessionUser) {
   return {
-    mine: tickets.filter((t) => agentOwnsTicket(t, session)).length,
+    mine: tickets.filter((t) => agentOwnsTicket(t, session) && !t.stage_fold)
+      .length,
     support: tickets.filter((t) => agentMentionedOnTicket(t, session)).length,
-    all: tickets.length,
+    all: tickets.filter((t) => !t.stage_fold).length,
   };
 }
 

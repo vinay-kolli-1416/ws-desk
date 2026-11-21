@@ -53,22 +53,57 @@ export async function GET(
     canAccessTicket(t, session)
   );
 
-  const timeline = ticket.messages.map((m) => ({
+  const ticketTimeline = ticket.messages.map((m) => ({
     id: `t-${ticket.id}-${m.id}`,
     date: m.date,
     author: m.author,
     role: m.author_role,
     body: m.body,
     channel: m.internal
-      ? "note"
+      ? ("note" as const)
       : m.is_system_notice
-        ? "system"
+        ? ("system" as const)
         : ticket.channel === "whatsapp"
-          ? "whatsapp"
-          : "email",
+          ? ("whatsapp" as const)
+          : ("email" as const),
     internal: m.internal,
-    is_system: m.is_system_notice,
+    is_system: Boolean(m.is_system_notice),
+    delivery: undefined as string | undefined,
   }));
+
+  // WA-linked tickets often store the thread on the chat; merge so every
+  // ticket still shows full history (read-only included).
+  const chatTimeline = rawChats.flatMap((c) =>
+    (c.messages || []).map((m) => {
+      const from = String(m.from || m.sender_role || "");
+      const isCustomer = /customer|partner/i.test(from);
+      const isBot = /bot/i.test(from);
+      const author =
+        m.author ||
+        (isCustomer
+          ? ticket.partner_name || c.display_name || "Customer"
+          : isBot
+            ? "Bot"
+            : from || "Agent");
+      return {
+        id: `wa-${c.id}-${m.id}`,
+        date: m.date,
+        author,
+        role: (isCustomer ? "customer" : "agent") as "customer" | "agent",
+        body: m.body,
+        channel: m.internal ? ("note" as const) : ("whatsapp" as const),
+        internal: Boolean(m.internal),
+        is_system: false,
+        delivery: m.wa_delivery_state
+          ? String(m.wa_delivery_state)
+          : undefined,
+      };
+    })
+  );
+
+  const timeline = [...ticketTimeline, ...chatTimeline].sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+  );
 
   return NextResponse.json({
     conversation: {

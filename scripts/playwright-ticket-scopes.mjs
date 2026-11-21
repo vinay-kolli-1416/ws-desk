@@ -115,6 +115,18 @@ report.checks.push({
   support: johnSupport.data.items?.length,
   supportNotMine: johnSupportOnly.length,
 });
+report.checks.push({
+  id: "john-scope-counts-match-defaults",
+  ok:
+    johnMineOpen.data.scopeCounts?.mine ===
+      (johnMineOpen.data.items || []).length &&
+    johnSupport.data.scopeCounts?.support ===
+      (johnSupport.data.items || []).length &&
+    (johnMineOpen.data.scopeCounts?.all ?? -1) ===
+      (await api(page, "GET", "/api/inbox?scope=all&tab=open")).data.items
+        ?.length,
+  scopeCounts: johnMineOpen.data.scopeCounts,
+});
 
 await page.getByTestId("scope-mine").click();
 await page.waitForTimeout(400);
@@ -156,9 +168,23 @@ report.checks.push({
     : null,
 });
 
-if (foreign) {
+// Prefer Anoop (WA-linked closed) for history screenshot; else any foreign
+const anoop =
+  (johnAll.data.items || []).find(
+    (i) =>
+      i.primary_ticket_id === 26691 &&
+      i.can_edit === false
+  ) ||
+  (johnAll.data.items || []).find(
+    (i) =>
+      String(i.display_name || "").toLowerCase() === "anoop" &&
+      i.can_edit === false
+  );
+const readonlyTarget = anoop || foreign;
+
+if (readonlyTarget) {
   await page.goto(
-    `${BASE}/inbox?ticket=${foreign.primary_ticket_id}&scope=all&tab=all`,
+    `${BASE}/inbox?ticket=${readonlyTarget.primary_ticket_id}&scope=all&tab=all`,
     { waitUntil: "networkidle" }
   );
   await page.waitForSelector('[data-testid="readonly-banner"]', {
@@ -167,18 +193,50 @@ if (foreign) {
   await page.waitForSelector('[data-testid="composer-readonly"]', {
     timeout: 5000,
   });
+
+  const addTagVisible = await page
+    .getByTestId("header-add-tag")
+    .isVisible()
+    .catch(() => false);
+  const statusSelectVisible = await page
+    .getByTestId("status-select")
+    .isVisible()
+    .catch(() => false);
+  const timelineMsgs = await page.locator('[data-testid="timeline-message"]').count();
+  const detail = await api(
+    page,
+    "GET",
+    `/api/inbox/t-${readonlyTarget.primary_ticket_id}`
+  );
+  const apiTimeline = (detail.data.conversation?.timeline || []).filter(
+    (m) => !m.is_system
+  ).length;
+
+  report.checks.push({
+    id: "john-readonly-hides-edit-affordances",
+    ok: !addTagVisible && !statusSelectVisible,
+    addTagVisible,
+    statusSelectVisible,
+  });
+  report.checks.push({
+    id: "john-readonly-shows-history",
+    ok: timelineMsgs > 0 && apiTimeline > 0,
+    timelineMsgs,
+    apiTimeline,
+    ticket: readonlyTarget.primary_ticket_id,
+  });
   await shot(page, "tickets-readonly-john.png");
 
   const patch403 = await api(
     page,
     "PATCH",
-    `/api/tickets/${foreign.primary_ticket_id}`,
+    `/api/tickets/${readonlyTarget.primary_ticket_id}`,
     { priority: 2 }
   );
   const msg403 = await api(
     page,
     "POST",
-    `/api/tickets/${foreign.primary_ticket_id}/messages`,
+    `/api/tickets/${readonlyTarget.primary_ticket_id}/messages`,
     { body: "should fail", internal: false }
   );
   report.checks.push({
