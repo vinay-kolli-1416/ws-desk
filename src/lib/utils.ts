@@ -113,7 +113,10 @@ export function slaInfo(deadline?: string, failed?: boolean) {
  * Looks for classic "On … wrote:", forwarded headers, and `>` quote blocks.
  */
 export function splitEmailBody(body: string): { main: string; quoted: string } {
-  const text = String(body || "").replace(/\r\n/g, "\n");
+  const text = String(body || "")
+    .replace(/\r\n/g, "\n")
+    // Collapse HTML-to-text export noise: runs of 3+ blank lines down to one.
+    .replace(/\n[ \t]*(?:\n[ \t]*){2,}/g, "\n\n");
   if (!text.trim()) return { main: "", quoted: "" };
 
   const patterns = [
