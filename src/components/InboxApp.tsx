@@ -133,7 +133,7 @@ type TimelineMsg = {
   is_system: boolean;
   email?: string;
   subject?: string;
-  attachments?: { name: string; size: number; mime?: string }[];
+  attachments?: { name: string; size: number; mime?: string; url?: string }[];
 };
 
 type Conversation = Row & {
@@ -193,8 +193,9 @@ export function InboxApp() {
   const [composeCc, setComposeCc] = useState("");
   const [composeSubject, setComposeSubject] = useState("");
   const [attachments, setAttachments] = useState<
-    { name: string; size: number }[]
+    { name: string; size: number; mime?: string; url?: string }[]
   >([]);
+  const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -1181,16 +1182,37 @@ export function InboxApp() {
                               type="file"
                               className="hidden"
                               multiple
-                              onChange={(e) => {
+                              onChange={async (e) => {
                                 const files = Array.from(e.target.files || []);
-                                setAttachments((prev) => [
-                                  ...prev,
-                                  ...files.map((f) => ({
-                                    name: f.name,
-                                    size: f.size,
-                                  })),
-                                ]);
                                 e.target.value = "";
+                                if (!files.length) return;
+                                setUploading(true);
+                                try {
+                                  for (const f of files) {
+                                    const form = new FormData();
+                                    form.append("file", f);
+                                    const res = await fetch("/api/uploads", {
+                                      method: "POST",
+                                      body: form,
+                                    });
+                                    const data = await res.json();
+                                    if (res.ok) {
+                                      setAttachments((prev) => [
+                                        ...prev,
+                                        {
+                                          name: data.name,
+                                          size: data.size,
+                                          mime: data.mime,
+                                          url: data.url,
+                                        },
+                                      ]);
+                                    } else {
+                                      setNotice(data.error || "Upload failed");
+                                    }
+                                  }
+                                } finally {
+                                  setUploading(false);
+                                }
                               }}
                             />
                           </label>
@@ -1270,6 +1292,11 @@ export function InboxApp() {
                         }
                         className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
                       />
+                      {uploading ? (
+                        <p className="px-3 pb-1 text-[11px] text-slate-400">
+                          Uploading…
+                        </p>
+                      ) : null}
                       {attachments.length ? (
                         <div className="flex flex-wrap gap-1.5 px-3 pb-2">
                           {attachments.map((a) => (
@@ -1302,7 +1329,9 @@ export function InboxApp() {
                         <button
                           type="button"
                           disabled={
-                            sending || (!draft.trim() && !attachments.length)
+                            sending ||
+                            uploading ||
+                            (!draft.trim() && !attachments.length)
                           }
                           onClick={send}
                           data-testid="composer-send"
@@ -1973,16 +2002,48 @@ function EmailMessageCard({
       </div>
       {message.attachments?.length ? (
         <div className="mt-3 flex flex-wrap gap-2">
-          {message.attachments.map((a) => (
-            <span
-              key={a.name + a.size}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] text-slate-600"
-              data-testid="message-attachment"
-            >
-              <PaperclipIcon />
-              {a.name}
-            </span>
-          ))}
+          {message.attachments.map((a) =>
+            a.url && a.mime?.startsWith("image/") ? (
+              <a
+                key={a.name + a.size}
+                href={a.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block overflow-hidden rounded-lg border border-slate-200"
+                data-testid="message-attachment"
+                title={a.name}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={a.url}
+                  alt={a.name}
+                  className="h-28 w-28 object-cover"
+                />
+              </a>
+            ) : a.url ? (
+              <a
+                key={a.name + a.size}
+                href={a.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] text-slate-600 hover:bg-slate-100"
+                data-testid="message-attachment"
+              >
+                <PaperclipIcon />
+                {a.name}
+              </a>
+            ) : (
+              <span
+                key={a.name + a.size}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[12px] text-slate-600"
+                data-testid="message-attachment"
+                title="No file stored for this historical message"
+              >
+                <PaperclipIcon />
+                {a.name}
+              </span>
+            )
+          )}
         </div>
       ) : null}
       {quoted ? (

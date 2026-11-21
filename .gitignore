@@ -47,6 +47,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /uploads/
+/public/uploads/
 
 # demo account secrets
 .secrets/

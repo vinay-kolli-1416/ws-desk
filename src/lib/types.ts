@@ -105,6 +105,7 @@ export interface MessageAttachment {
   name: string;
   size: number;
   mime?: string;
+  url?: string;
 }
 
 export interface TicketMessage {
