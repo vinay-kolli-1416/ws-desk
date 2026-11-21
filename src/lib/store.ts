@@ -1,0 +1,626 @@
+import fs from "fs";
+import path from "path";
+import { cleanCustomerName } from "./names";
+import type {
+  AgentRosterEntry,
+  CannedResponse,
+  ChatPatch,
+  MailTemplate,
+  MetaUser,
+  StageDef,
+  TagTaxonomyEntry,
+  TeamDef,
+  Ticket,
+  TicketMessage,
+  TicketPatch,
+  WaAccount,
+  WaTemplate,
+  WhatsAppChat,
+  WhatsAppMessage,
+} from "./types";
+
+interface DemoOverrides {
+  tickets: Record<string, Partial<Ticket>>;
+  chats: Record<string, Partial<WhatsAppChat>>;
+  ticketMessages: Record<string, TicketMessage[]>;
+  chatMessages: Record<string, WhatsAppMessage[]>;
+  createdTickets: Ticket[];
+  createdChats: WhatsAppChat[];
+  deletedTicketIds: number[];
+}
+
+function dataPath(...parts: string[]) {
+  return path.join(process.cwd(), "data", ...parts);
+}
+
+function overridesPath() {
+  return dataPath("demo-overrides.json");
+}
+
+function emptyOverrides(): DemoOverrides {
+  return {
+    tickets: {},
+    chats: {},
+    ticketMessages: {},
+    chatMessages: {},
+    createdTickets: [],
+    createdChats: [],
+    deletedTicketIds: [],
+  };
+}
+
+function readOverrides(): DemoOverrides {
+  try {
+    const raw = fs.readFileSync(overridesPath(), "utf8");
+    return { ...emptyOverrides(), ...JSON.parse(raw) };
+  } catch {
+    return emptyOverrides();
+  }
+}
+
+function writeOverrides(o: DemoOverrides) {
+  fs.writeFileSync(overridesPath(), JSON.stringify(o, null, 2));
+}
+
+function tupleId(v: unknown): number | false {
+  if (Array.isArray(v)) return Number(v[0]) || false;
+  if (typeof v === "number") return v;
+  return false;
+}
+
+function tupleName(v: unknown): string {
+  if (Array.isArray(v)) return String(v[1] || "");
+  if (typeof v === "string") return v;
+  return "";
+}
+
+function normalizeTicket(raw: Record<string, unknown>): Ticket {
+  const stageId = tupleId(raw.stage_id);
+  const teamId = tupleId(raw.team_id);
+  const userId = tupleId(raw.user_id);
+  const partner = String(raw.partner_name || "");
+  const cleanSubject =
+    String(raw.clean_subject || raw.name || "").trim() || "Support request";
+  return {
+    id: Number(raw.id),
+    ticket_ref: String(raw.ticket_ref || raw.id),
+    name: String(raw.name || cleanSubject),
+    clean_subject: cleanSubject,
+    description: String(raw.description || ""),
+    partner_name: partner,
+    display_name: cleanCustomerName(partner),
+    masked_phone: String(raw.masked_phone || ""),
+    masked_email: String(raw.masked_email || ""),
+    team_id: Number(teamId) || 1,
+    team_name: tupleName(raw.team_id) || "Customer Care",
+    stage_id: Number(stageId) || 1,
+    stage_name:
+      String(raw.stage_name || "") || tupleName(raw.stage_id) || "New",
+    stage_fold: Boolean(raw.stage_fold),
+    tags: Array.isArray(raw.tags) ? (raw.tags as string[]) : [],
+    tag_groups: Array.isArray(raw.tag_groups)
+      ? (raw.tag_groups as Ticket["tag_groups"])
+      : [],
+    priority: Number(raw.priority || 0) as Ticket["priority"],
+    user_id: userId,
+    user_name: userId ? tupleName(raw.user_id) : false,
+    create_date: String(raw.create_date || ""),
+    write_date: String(raw.write_date || ""),
+    close_date: (raw.close_date as string) || false,
+    sla_deadline: raw.sla_deadline ? String(raw.sla_deadline) : undefined,
+    sla_fail: Boolean(raw.sla_fail),
+    sla_status: String(raw.sla_status || ""),
+    sla_policies: Array.isArray(raw.sla_policies)
+      ? (raw.sla_policies as Ticket["sla_policies"])
+      : [],
+    channel: String(raw.channel || "email"),
+    ws_manual_ticket: Boolean(raw.ws_manual_ticket),
+    ws_whatsapp_channel_id: tupleId(raw.ws_whatsapp_channel_id) || false,
+    ws_needs_agent_reply: Boolean(raw.ws_needs_agent_reply),
+    ws_is_merged: Boolean(raw.ws_is_merged),
+    customer_key: String(raw.customer_key || ""),
+    extracted_order_ids: Array.isArray(raw.extracted_order_ids)
+      ? (raw.extracted_order_ids as string[])
+      : [],
+    extracted_awbs: Array.isArray(raw.extracted_awbs)
+      ? (raw.extracted_awbs as string[])
+      : [],
+    linked_chat_ids: Array.isArray(raw.linked_chat_ids)
+      ? (raw.linked_chat_ids as number[])
+      : [],
+    linked_orders: Array.isArray(raw.linked_orders)
+      ? (raw.linked_orders as Ticket["linked_orders"])
+      : [],
+    messages: Array.isArray(raw.messages)
+      ? (raw.messages as TicketMessage[])
+      : [],
+    first_response_hours:
+      typeof raw.first_response_hours === "number"
+        ? raw.first_response_hours
+        : false,
+    avg_response_hours:
+      typeof raw.avg_response_hours === "number"
+        ? raw.avg_response_hours
+        : false,
+  };
+}
+
+function normalizeChat(raw: Record<string, unknown>): WhatsAppChat {
+  const name = String(raw.customer_name || "Customer");
+  let status = String(raw.chat_status || "closed");
+  if (status === "bot" || status === "bot_handling" || raw.session_state === "ai_chat" || raw.session_state === "new") {
+    if (!raw.is_closed && status !== "missed" && status !== "closed") {
+      status = "bot_handling";
+    }
+  }
+  const chatStatus = (["needs_reply","waiting_on_customer","missed","bot_handling","closed"].includes(status)
+    ? status
+    : "closed") as WhatsAppChat["chat_status"];
+  return {
+    id: Number(raw.id),
+    channel_id: Number(raw.channel_id || raw.id),
+    account_id: Number(raw.account_id || 4),
+    account_label: String(raw.account_label || "Main"),
+    customer_name: name,
+    display_name: cleanCustomerName(name),
+    masked_phone: String(raw.masked_phone || ""),
+    customer_key: String(raw.customer_key || ""),
+    chat_status: chatStatus,
+    window_status: (raw.window_status === "expired" ? "expired" : "active"),
+    window_valid_until: raw.window_valid_until
+      ? String(raw.window_valid_until)
+      : undefined,
+    pending_count: Number(raw.pending_count || 0),
+    assigned_user_id: tupleId(raw.assigned_user_id) || (typeof raw.assigned_user_id === "number" ? raw.assigned_user_id : false),
+    assigned_user_name: raw.assigned_user_name
+      ? String(raw.assigned_user_name)
+      : false,
+    handled_by_name: raw.handled_by_name ? String(raw.handled_by_name) : undefined,
+    ticket_id: tupleId(raw.ticket_id) || (typeof raw.ticket_id === "number" ? raw.ticket_id : false),
+    is_closed: Boolean(raw.is_closed),
+    ws_missed_chat: Boolean(raw.ws_missed_chat),
+    session_state: raw.session_state ? String(raw.session_state) : undefined,
+    started: raw.started ? String(raw.started) : undefined,
+    queued_at: raw.queued_at ? String(raw.queued_at) : undefined,
+    closed_at: raw.closed_at ? String(raw.closed_at) : undefined,
+    last_message_at: String(raw.last_message_at || raw.started || ""),
+    tags: Array.isArray(raw.tags) ? (raw.tags as string[]) : [],
+    priority: Number(raw.priority || 0),
+    ws_known_order: raw.ws_known_order ? String(raw.ws_known_order) : "",
+    ws_known_product: raw.ws_known_product ? String(raw.ws_known_product) : "",
+    ws_topic_family: raw.ws_topic_family ? String(raw.ws_topic_family) : "",
+    ws_feedback_rating: raw.ws_feedback_rating
+      ? String(raw.ws_feedback_rating)
+      : false,
+    ws_agent_goal: raw.ws_agent_goal ? String(raw.ws_agent_goal) : undefined,
+    link_candidates: Array.isArray(raw.link_candidates)
+      ? (raw.link_candidates as WhatsAppChat["link_candidates"])
+      : [],
+    messages: Array.isArray(raw.messages)
+      ? (raw.messages as WhatsAppMessage[])
+      : [],
+  };
+}
+
+let cache: {
+  tickets: Ticket[];
+  chats: WhatsAppChat[];
+  stages: StageDef[];
+  teams: TeamDef[];
+  tags: { id: number; name: string }[];
+  tag_taxonomy: TagTaxonomyEntry[];
+  sla_policies: unknown[];
+  canned: CannedResponse[];
+  mail_templates: MailTemplate[];
+  wa_templates: WaTemplate[];
+  accounts: WaAccount[];
+  roster: AgentRosterEntry[];
+  users: MetaUser[];
+  loadedAt: number;
+} | null = null;
+
+function loadBase() {
+  const hd = JSON.parse(fs.readFileSync(dataPath("helpdesk_snapshot.json"), "utf8"));
+  const wa = JSON.parse(fs.readFileSync(dataPath("whatsapp_snapshot.json"), "utf8"));
+  return {
+    tickets: (hd.tickets as Record<string, unknown>[]).map(normalizeTicket),
+    chats: (wa.chats as Record<string, unknown>[]).map(normalizeChat),
+    stages: hd.stages as StageDef[],
+    teams: hd.teams as TeamDef[],
+    tags: hd.tags as { id: number; name: string }[],
+    tag_taxonomy: hd.tag_taxonomy as TagTaxonomyEntry[],
+    sla_policies: hd.sla_policies || [],
+    canned: hd.canned_responses as CannedResponse[],
+    mail_templates: (hd.mail_templates as MailTemplate[]).filter(
+      (t) => !/^test$/i.test(t.name)
+    ),
+    wa_templates: wa.templates as WaTemplate[],
+    accounts: wa.accounts as WaAccount[],
+    roster: hd.agent_roster as AgentRosterEntry[],
+    users: hd.users as MetaUser[],
+  };
+}
+
+function applyOverrides(): typeof cache {
+  const base = loadBase();
+  const o = readOverrides();
+  const ticketMap = new Map<number, Ticket>();
+  for (const t of base.tickets) {
+    if (o.deletedTicketIds.includes(t.id)) continue;
+    const patch = o.tickets[String(t.id)];
+    const extraMsgs = o.ticketMessages[String(t.id)] || [];
+    ticketMap.set(t.id, {
+      ...t,
+      ...patch,
+      messages: [...t.messages, ...extraMsgs],
+    });
+  }
+  for (const t of o.createdTickets) {
+    const extraMsgs = o.ticketMessages[String(t.id)] || [];
+    ticketMap.set(t.id, { ...t, messages: [...t.messages, ...extraMsgs] });
+  }
+
+  const chatMap = new Map<number, WhatsAppChat>();
+  for (const c of base.chats) {
+    const patch = o.chats[String(c.id)];
+    const extraMsgs = o.chatMessages[String(c.id)] || [];
+    chatMap.set(c.id, {
+      ...c,
+      ...patch,
+      messages: [...c.messages, ...extraMsgs],
+    });
+  }
+  for (const c of o.createdChats) {
+    const extraMsgs = o.chatMessages[String(c.id)] || [];
+    chatMap.set(c.id, { ...c, messages: [...c.messages, ...extraMsgs] });
+  }
+
+  return {
+    ...base,
+    tickets: [...ticketMap.values()].sort(
+      (a, b) =>
+        new Date(b.write_date).getTime() - new Date(a.write_date).getTime()
+    ),
+    chats: [...chatMap.values()].sort(
+      (a, b) =>
+        new Date(b.last_message_at).getTime() -
+        new Date(a.last_message_at).getTime()
+    ),
+    loadedAt: Date.now(),
+  };
+}
+
+export function getStore() {
+  if (!cache) cache = applyOverrides();
+  return cache!;
+}
+
+export function invalidateStore() {
+  cache = null;
+}
+
+export function listTickets(): Ticket[] {
+  return getStore().tickets;
+}
+
+export function getTicket(id: number): Ticket | null {
+  return getStore().tickets.find((t) => t.id === id) || null;
+}
+
+export function listChats(): WhatsAppChat[] {
+  return getStore().chats;
+}
+
+export function getChat(id: number): WhatsAppChat | null {
+  return getStore().chats.find((c) => c.id === id || c.channel_id === id) || null;
+}
+
+export function getMeta() {
+  const s = getStore();
+  const today = new Date().toISOString().slice(0, 10);
+  const onlineIds = new Set(
+    s.roster
+      .filter((r) => r.is_active && String(r.roster_date) === today)
+      .map((r) => (Array.isArray(r.user_id) ? r.user_id[0] : r.user_id))
+  );
+  // Also treat today's roster entries even if date format differs — include all active
+  for (const r of s.roster) {
+    if (r.is_active) {
+      onlineIds.add(Array.isArray(r.user_id) ? r.user_id[0] : Number(r.user_id));
+    }
+  }
+  return {
+    stages: s.stages,
+    teams: s.teams,
+    tags: s.tags,
+    tag_taxonomy: s.tag_taxonomy,
+    sla_policies: s.sla_policies,
+    canned_responses: s.canned,
+    mail_templates: s.mail_templates,
+    wa_templates: s.wa_templates,
+    accounts: s.accounts,
+    roster: s.roster,
+    users: s.users,
+    agents: s.users
+      .filter((u) => u.active && u.role !== "admin")
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        first_name: u.first_name || cleanCustomerName(u.name),
+        role: u.role,
+        online: onlineIds.has(u.id),
+      })),
+    demoMode: true,
+  };
+}
+
+export function patchTicket(id: number, patch: TicketPatch): Ticket {
+  const existing = getTicket(id);
+  if (!existing) throw new Error("Ticket not found");
+  const o = readOverrides();
+  const stages = getStore().stages;
+  let next: Partial<Ticket> = { ...patch, write_date: new Date().toISOString().replace("T", " ").slice(0, 19) };
+  if (patch.stage_name || patch.stage_id) {
+    const stage =
+      stages.find((s) => s.id === patch.stage_id) ||
+      stages.find((s) => s.name === patch.stage_name);
+    if (stage) {
+      next.stage_id = stage.id;
+      next.stage_name = stage.name;
+      next.stage_fold = stage.fold;
+      if (stage.fold) next.close_date = next.write_date;
+    }
+  }
+  o.tickets[String(id)] = { ...(o.tickets[String(id)] || {}), ...next };
+  writeOverrides(o);
+  invalidateStore();
+  return getTicket(id)!;
+}
+
+export function postTicketMessage(
+  id: number,
+  body: string,
+  opts: { internal?: boolean; author: string; channel?: string }
+): Ticket {
+  const o = readOverrides();
+  const msg: TicketMessage = {
+    id: Date.now(),
+    date: new Date().toISOString().replace("T", " ").slice(0, 19),
+    author: opts.author,
+    author_role: opts.internal ? "agent" : "agent",
+    type: opts.internal ? "comment" : "email",
+    internal: Boolean(opts.internal),
+    is_system_notice: false,
+    body,
+    channel: opts.channel || "email",
+  };
+  o.ticketMessages[String(id)] = [
+    ...(o.ticketMessages[String(id)] || []),
+    msg,
+  ];
+  o.tickets[String(id)] = {
+    ...(o.tickets[String(id)] || {}),
+    write_date: msg.date,
+  };
+  writeOverrides(o);
+  invalidateStore();
+  return getTicket(id)!;
+}
+
+export function patchChat(id: number, patch: ChatPatch): WhatsAppChat {
+  const existing = getChat(id);
+  if (!existing) throw new Error("Chat not found");
+  const o = readOverrides();
+  const key = String(existing.id);
+  o.chats[key] = {
+    ...(o.chats[key] || {}),
+    ...patch,
+    last_message_at: new Date().toISOString().replace("T", " ").slice(0, 19),
+  };
+  writeOverrides(o);
+  invalidateStore();
+  return getChat(existing.id)!;
+}
+
+export function postChatMessage(
+  id: number,
+  body: string,
+  opts: {
+    internal?: boolean;
+    author: string;
+    from?: "agent" | "bot" | "system";
+    template?: boolean;
+  }
+): WhatsAppChat {
+  const existing = getChat(id);
+  if (!existing) throw new Error("Chat not found");
+  if (
+    !opts.internal &&
+    !opts.template &&
+    existing.window_status === "expired"
+  ) {
+    throw new Error(
+      "24-hour Meta WhatsApp window closed. Send an approved utility template."
+    );
+  }
+  const o = readOverrides();
+  const msg: WhatsAppMessage = {
+    id: Date.now(),
+    date: new Date().toISOString().replace("T", " ").slice(0, 19),
+    from: opts.internal ? "agent" : opts.from || "agent",
+    sender_role: opts.internal ? "agent" : opts.from || "agent",
+    type: opts.template ? "whatsapp_template" : "whatsapp_message",
+    internal: Boolean(opts.internal),
+    wa_delivery_state: opts.internal ? undefined : "sent",
+    body,
+    author: opts.author,
+  };
+  const key = String(existing.id);
+  o.chatMessages[key] = [...(o.chatMessages[key] || []), msg];
+  const chatPatch: Partial<WhatsAppChat> = {
+    last_message_at: msg.date,
+  };
+  if (!opts.internal) {
+    chatPatch.pending_count = 0;
+    if (existing.chat_status === "needs_reply" || existing.chat_status === "missed") {
+      chatPatch.chat_status = "waiting_on_customer";
+    }
+    if (opts.template && existing.window_status === "expired") {
+      chatPatch.window_status = "active";
+      chatPatch.is_closed = false;
+      if (existing.chat_status === "closed" || existing.chat_status === "missed") {
+        chatPatch.chat_status = "waiting_on_customer";
+      }
+    }
+  }
+  o.chats[key] = { ...(o.chats[key] || {}), ...chatPatch };
+  writeOverrides(o);
+  invalidateStore();
+  return getChat(existing.id)!;
+}
+
+export function createTicket(input: {
+  partner_name: string;
+  clean_subject: string;
+  description?: string;
+  team_id?: number;
+  stage_name?: string;
+  user_id?: number | false;
+  user_name?: string | false;
+  channel?: string;
+  tags?: string[];
+  linked_chat_ids?: number[];
+  customer_key?: string;
+  ws_whatsapp_channel_id?: number | false;
+}): Ticket {
+  const o = readOverrides();
+  const stages = getStore().stages;
+  const stage =
+    stages.find((s) => s.name === (input.stage_name || "New") && s.team_ids.includes(input.team_id || 1)) ||
+    stages.find((s) => s.name === "New");
+  const id = 900000 + Math.floor(Math.random() * 90000);
+  const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+  const ticket: Ticket = {
+    id,
+    ticket_ref: String(id),
+    name: input.clean_subject,
+    clean_subject: input.clean_subject,
+    description: input.description || "",
+    partner_name: input.partner_name,
+    display_name: cleanCustomerName(input.partner_name),
+    masked_phone: "",
+    masked_email: "",
+    team_id: input.team_id || 1,
+    team_name:
+      getStore().teams.find((t) => t.id === (input.team_id || 1))?.name ||
+      "Customer Care",
+    stage_id: stage?.id || 1,
+    stage_name: stage?.name || "New",
+    stage_fold: stage?.fold || false,
+    tags: input.tags || [],
+    tag_groups: [],
+    priority: 0,
+    user_id: input.user_id ?? false,
+    user_name: input.user_name ?? false,
+    create_date: now,
+    write_date: now,
+    sla_fail: false,
+    sla_status: "ongoing",
+    sla_policies: [],
+    channel: input.channel || "manual",
+    ws_manual_ticket: true,
+    ws_whatsapp_channel_id: input.ws_whatsapp_channel_id ?? false,
+    ws_needs_agent_reply: false,
+    ws_is_merged: false,
+    customer_key: input.customer_key || `cust_demo_${id}`,
+    extracted_order_ids: [],
+    extracted_awbs: [],
+    linked_chat_ids: input.linked_chat_ids || [],
+    linked_orders: [],
+    messages: [
+      {
+        id: Date.now(),
+        date: now,
+        author: "System",
+        author_role: "system",
+        internal: true,
+        is_system_notice: true,
+        body: "Ticket created in demo mode (local only).",
+      },
+    ],
+  };
+  o.createdTickets.push(ticket);
+  writeOverrides(o);
+  invalidateStore();
+  return ticket;
+}
+
+export function mergeTickets(sourceId: number, targetId: number): Ticket {
+  const source = getTicket(sourceId);
+  const target = getTicket(targetId);
+  if (!source || !target) throw new Error("Ticket not found");
+  if (source.id === target.id) throw new Error("Cannot merge into itself");
+  const o = readOverrides();
+  const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+  const notice: TicketMessage = {
+    id: Date.now(),
+    date: now,
+    author: "System",
+    author_role: "system",
+    internal: true,
+    is_system_notice: true,
+    body: `Merged ticket #${source.ticket_ref} into #${target.ticket_ref} (demo).`,
+  };
+  o.ticketMessages[String(targetId)] = [
+    ...(o.ticketMessages[String(targetId)] || []),
+    ...source.messages.filter((m) => !m.is_system_notice),
+    notice,
+  ];
+  o.tickets[String(targetId)] = {
+    ...(o.tickets[String(targetId)] || {}),
+    write_date: now,
+    linked_chat_ids: [
+      ...new Set([...(target.linked_chat_ids || []), ...(source.linked_chat_ids || [])]),
+    ],
+  };
+  const mergedStage = getStore().stages.find((s) => s.name === "Merged");
+  o.tickets[String(sourceId)] = {
+    ...(o.tickets[String(sourceId)] || {}),
+    stage_name: "Merged",
+    stage_id: mergedStage?.id || 26,
+    stage_fold: true,
+    ws_is_merged: true,
+    write_date: now,
+    close_date: now,
+  };
+  writeOverrides(o);
+  invalidateStore();
+  return getTicket(targetId)!;
+}
+
+export function linkChatToTicket(chatId: number, ticketId: number) {
+  const chat = getChat(chatId);
+  const ticket = getTicket(ticketId);
+  if (!chat || !ticket) throw new Error("Not found");
+  const o = readOverrides();
+  o.chats[String(chat.id)] = {
+    ...(o.chats[String(chat.id)] || {}),
+    ticket_id: ticketId,
+  };
+  const links = new Set([...(ticket.linked_chat_ids || []), chat.id]);
+  o.tickets[String(ticketId)] = {
+    ...(o.tickets[String(ticketId)] || {}),
+    linked_chat_ids: [...links],
+    ws_whatsapp_channel_id: ticket.ws_whatsapp_channel_id || chat.channel_id,
+  };
+  writeOverrides(o);
+  invalidateStore();
+  return { chat: getChat(chat.id)!, ticket: getTicket(ticketId)! };
+}
+
+export function fillCanned(text: string, agentFirstName: string) {
+  return text
+    .replace(/%attender\.name%/gi, agentFirstName)
+    .replace(/\{\{agent\}\}/gi, agentFirstName)
+    .replace(/\{\{1\}\}/g, agentFirstName);
+}

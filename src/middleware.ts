@@ -35,9 +35,9 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (ok && pathname === "/login") {
+  if (ok && (pathname === "/login" || pathname === "/" || pathname === "/inbox")) {
     const url = req.nextUrl.clone();
-    url.pathname = "/inbox";
+    url.pathname = "/tickets";
     return NextResponse.redirect(url);
   }
 
@@ -45,5 +45,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.png$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.png).*)"],
 };

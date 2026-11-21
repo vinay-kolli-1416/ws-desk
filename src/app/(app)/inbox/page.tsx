@@ -1,10 +1,5 @@
-import { Suspense } from "react";
-import { InboxWorkspace } from "@/components/InboxWorkspace";
+import { redirect } from "next/navigation";
 
-export default function InboxPage() {
-  return (
-    <Suspense fallback={<p className="p-4 text-sm text-ws-muted">Loading inbox…</p>}>
-      <InboxWorkspace />
-    </Suspense>
-  );
+export default function InboxRedirect() {
+  redirect("/tickets");
 }

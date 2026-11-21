@@ -2,16 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  Inbox,
+  Ticket,
   LayoutDashboard,
   MessageCircle,
   LogOut,
   Menu,
   X,
 } from "lucide-react";
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { roleLabel, type UserRole } from "@/lib/roles";
 
@@ -25,9 +25,7 @@ function SidebarNav({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const view = searchParams.get("view");
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -36,16 +34,16 @@ function SidebarNav({
 
   const items = [
     {
-      href: "/inbox",
-      label: "Inbox",
-      icon: Inbox,
-      active: pathname.startsWith("/inbox") && view !== "whatsapp",
+      href: "/tickets",
+      label: "Tickets",
+      icon: Ticket,
+      active: pathname.startsWith("/tickets") || pathname.startsWith("/inbox"),
     },
     {
-      href: "/inbox?view=whatsapp",
+      href: "/whatsapp",
       label: "WhatsApp",
       icon: MessageCircle,
-      active: pathname.startsWith("/inbox") && view === "whatsapp",
+      active: pathname.startsWith("/whatsapp"),
     },
     {
       href: "/dashboard",
@@ -56,17 +54,17 @@ function SidebarNav({
   ];
 
   return (
-    <aside className="flex h-full w-[220px] flex-col bg-ws-deep text-white">
-      <div className="border-b border-white/10 px-4 py-5">
+    <aside className="flex h-full w-[200px] flex-col bg-[#003366] text-white">
+      <div className="border-b border-white/10 px-4 py-4">
         <Image
           src="/ws-logo-white.png"
           alt="WaterScience"
-          width={160}
-          height={20}
-          className="h-5 w-auto"
+          width={150}
+          height={18}
+          className="h-[18px] w-auto"
           priority
         />
-        <p className="mt-2 text-[11px] uppercase tracking-[0.14em] text-white/50">
+        <p className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-white/50">
           Helpdesk
         </p>
       </div>
@@ -79,6 +77,7 @@ function SidebarNav({
               key={item.href}
               href={item.href}
               onClick={onNavigate}
+              data-testid={`nav-${item.label.toLowerCase()}`}
               className={cn(
                 "relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition",
                 item.active
@@ -98,17 +97,14 @@ function SidebarNav({
 
       <div className="border-t border-white/10 p-3">
         <div className="flex items-center gap-2.5 rounded-md px-2 py-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-ws-blue text-xs font-semibold">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#004E91] text-xs font-semibold">
             {displayName.slice(0, 1)}
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium" data-testid="user-name">
               {displayName}
             </p>
-            <p
-              className="truncate text-[11px] text-white/50"
-              data-testid="user-role"
-            >
+            <p className="truncate text-[11px] text-white/50" data-testid="user-role">
               {roleLabel(role)}
             </p>
           </div>
@@ -135,20 +131,17 @@ export function Sidebar({
   role?: UserRole;
 }) {
   const [open, setOpen] = useState(false);
-
   return (
     <>
       <div className="hidden h-full md:block">
-        <Suspense fallback={<div className="h-full w-[220px] bg-ws-deep" />}>
-          <SidebarNav displayName={displayName} role={role} />
-        </Suspense>
+        <SidebarNav displayName={displayName} role={role} />
       </div>
-      <div className="flex items-center justify-between border-b border-ws-border bg-ws-deep px-3 py-2 text-white md:hidden">
+      <div className="flex items-center justify-between border-b border-[#003366] bg-[#003366] px-3 py-2 text-white md:hidden">
         <Image
           src="/ws-logo-white.png"
           alt="WaterScience"
-          width={140}
-          height={18}
+          width={130}
+          height={16}
           className="h-4 w-auto"
         />
         <button
@@ -167,14 +160,12 @@ export function Sidebar({
             onClick={() => setOpen(false)}
             aria-label="Close"
           />
-          <div className="absolute left-0 top-0 h-full shadow-soft">
-            <Suspense fallback={null}>
-              <SidebarNav
-                displayName={displayName}
-                role={role}
-                onNavigate={() => setOpen(false)}
-              />
-            </Suspense>
+          <div className="absolute left-0 top-0 h-full shadow-lg">
+            <SidebarNav
+              displayName={displayName}
+              role={role}
+              onNavigate={() => setOpen(false)}
+            />
           </div>
         </div>
       ) : null}

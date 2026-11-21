@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { getAdapter } from "@/lib/odoo-adapter";
-import { filterTickets, ticketToItem } from "@/lib/inbox";
-import type { InboxView } from "@/lib/types";
+import { listTickets, createTicket } from "@/lib/store";
+import { filterTickets, ticketListItem, type TicketView } from "@/lib/tickets";
+import { scopeTickets } from "@/lib/access";
 import { isLead } from "@/lib/roles";
 
 export async function GET(req: Request) {
@@ -10,63 +10,53 @@ export async function GET(req: Request) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
   const url = new URL(req.url);
-  const view = (url.searchParams.get("view") || "my_open") as InboxView;
-  const q = url.searchParams.get("q") || undefined;
-  const team = url.searchParams.get("team") || undefined;
-  const stage = url.searchParams.get("stage") || undefined;
-  const tag = url.searchParams.get("tag") || undefined;
-  const priority = url.searchParams.get("priority") || undefined;
-  const assignee = url.searchParams.get("assignee") || undefined;
-
-  const tickets = await getAdapter().listTickets();
-
-  // Agents: force scope to self unless viewing unassigned queue
-  let list = tickets;
-  if (!isLead(session)) {
-    if (view === "unassigned") {
-      list = tickets.filter((t) => !t.user_id);
-    } else {
-      list = tickets.filter((t) => t.user_id === session.agentId);
-    }
-  }
-
-  const filtered = filterTickets(
-    list,
-    isLead(session) && view === "my_open" ? "all" : view,
-    session.agentId,
-    {
-      q,
-      team,
-      stage,
-      tag,
-      priority,
-      assignee: isLead(session) ? assignee : undefined,
-    }
-  );
-
-  // Lead my_open → open tickets only
-  const items =
-    isLead(session) && view === "my_open"
-      ? filtered.filter((t) => {
-          const closed = new Set([
-            "Solved",
-            "Closed",
-            "Cancelled",
-            "Converted",
-            "Done",
-            "Merged",
-            "Unqualify",
-            "Enrolled",
-          ]);
-          return !t.closed && !closed.has(t.stage);
-        })
-      : filtered;
-
+  const defaultView = isLead(session) ? "all_open" : "my_open";
+  const view = (url.searchParams.get("view") || defaultView) as TicketView;
+  const scoped = scopeTickets(listTickets(), session, view);
+  const filtered = filterTickets(scoped, view, session.agentId, {
+    q: url.searchParams.get("q") || undefined,
+    team: url.searchParams.get("team") || undefined,
+    tag: url.searchParams.get("tag") || undefined,
+    tagGroup: url.searchParams.get("tagGroup") || undefined,
+    priority: url.searchParams.get("priority") || undefined,
+    assignee: isLead(session)
+      ? url.searchParams.get("assignee") || undefined
+      : undefined,
+  });
   return NextResponse.json({
-    items: items.map(ticketToItem),
-    count: items.length,
+    items: filtered.map(ticketListItem),
+    count: filtered.length,
     role: session.role,
+    demoMode: true,
+  });
+}
+
+export async function POST(req: Request) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const body = await req.json();
+  const ticket = createTicket({
+    partner_name: String(body.partner_name || "Customer"),
+    clean_subject: String(body.clean_subject || body.subject || "New ticket"),
+    description: body.description ? String(body.description) : "",
+    team_id: body.team_id ? Number(body.team_id) : 1,
+    stage_name: body.stage_name || "New",
+    user_id: body.assign_to_me ? session.agentId : body.user_id ?? session.agentId,
+    user_name: body.assign_to_me
+      ? session.displayName
+      : body.user_name || session.displayName,
+    channel: body.channel || "manual",
+    tags: body.tags || [],
+    linked_chat_ids: body.linked_chat_ids || [],
+    customer_key: body.customer_key,
+    ws_whatsapp_channel_id: body.ws_whatsapp_channel_id,
+  });
+  return NextResponse.json({
+    ticket,
+    demoMode: true,
+    notice: "Demo mode — ticket saved locally only.",
   });
 }

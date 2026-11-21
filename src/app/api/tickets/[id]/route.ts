@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { getAdapter } from "@/lib/odoo-adapter";
-import { isOpenTicket } from "@/lib/utils";
-import type { TicketPatch } from "@/lib/types";
+import {
+  getTicket,
+  listChats,
+  patchTicket,
+  mergeTickets,
+} from "@/lib/store";
 import { canAccessTicket } from "@/lib/access";
+import { chatsForTicket } from "@/lib/linking";
+import type { TicketPatch } from "@/lib/types";
 
 export async function GET(
   _req: Request,
@@ -14,38 +19,30 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await ctx.params;
-  const adapter = getAdapter();
-  const ticket = await adapter.getTicket(Number(id));
+  const ticket = getTicket(Number(id));
   if (!ticket) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   if (!canAccessTicket(ticket, session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const chats = chatsForTicket(ticket, listChats()).map((c) => ({
+    id: c.id,
+    channel_id: c.channel_id,
+    display_name: c.display_name,
+    chat_status: c.chat_status,
+    window_status: c.window_status,
+    pending_count: c.pending_count,
+    last_message_at: c.last_message_at,
+    preview: c.messages.filter((m) => !m.internal).slice(-1)[0]?.body || "",
+    account_label: c.account_label,
+  }));
 
-  const all = await adapter.listTickets();
-  const previous = all
-    .filter(
-      (t) =>
-        t.id !== ticket.id &&
-        (t.partner_phone === ticket.partner_phone ||
-          t.partner_name === ticket.partner_name) &&
-        canAccessTicket(t, session)
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.create_date).getTime() - new Date(a.create_date).getTime()
-    )
-    .slice(0, 8)
-    .map((t) => ({
-      id: t.id,
-      name: t.name,
-      stage: t.stage,
-      create_date: t.create_date,
-      open: isOpenTicket(t),
-    }));
-
-  return NextResponse.json({ ticket, previous, demoMode: true });
+  return NextResponse.json({
+    ticket,
+    linked_chats: chats,
+    demoMode: true,
+  });
 }
 
 export async function PATCH(
@@ -57,27 +54,27 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await ctx.params;
-  const adapter = getAdapter();
-  const existing = await adapter.getTicket(Number(id));
+  const existing = getTicket(Number(id));
   if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   if (!canAccessTicket(existing, session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
-  const patch = (await req.json()) as TicketPatch;
-  try {
-    const ticket = await adapter.updateTicket(Number(id), patch);
+  const body = await req.json();
+  if (body.merge_into) {
+    const merged = mergeTickets(Number(id), Number(body.merge_into));
     return NextResponse.json({
-      ticket,
+      ticket: merged,
       demoMode: true,
-      notice:
-        "Demo mode — saved locally only. Nothing sent to customers or Odoo.",
+      notice: `Merged #${existing.ticket_ref} into #${merged.ticket_ref} (local only).`,
     });
-  } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Update failed" },
-      { status: 400 }
-    );
   }
+  const patch = body as TicketPatch;
+  const ticket = patchTicket(Number(id), patch);
+  return NextResponse.json({
+    ticket,
+    demoMode: true,
+    notice: "Demo mode — saved locally only.",
+  });
 }

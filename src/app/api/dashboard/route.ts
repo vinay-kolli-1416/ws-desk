@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { getAdapter } from "@/lib/odoo-adapter";
-import { computeDashboard } from "@/lib/inbox";
+import { listTickets, listChats, getMeta } from "@/lib/store";
+import { computeDashboard } from "@/lib/dashboard";
 import { isLead } from "@/lib/roles";
 
 export async function GET(req: Request) {
@@ -10,30 +10,32 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const url = new URL(req.url);
-  const agentFilter = url.searchParams.get("agent") || undefined;
-
-  const tickets = await getAdapter().listTickets();
+  const agentFilter = url.searchParams.get("agent");
+  const meta = getMeta();
 
   if (isLead(session)) {
-    const data = computeDashboard(tickets, {
-      scopeAgentName: agentFilter || undefined,
-      includePerAgent: !agentFilter,
+    const agent = agentFilter
+      ? meta.agents.find(
+          (a) =>
+            a.first_name === agentFilter ||
+            a.name === agentFilter ||
+            String(a.id) === agentFilter
+        )
+      : null;
+    const data = computeDashboard(listTickets(), listChats(), {
+      scopeAgentId: agent?.id,
+      scopeAgentName: agent?.first_name,
+      roster: meta.roster,
+      users: meta.users,
     });
-    return NextResponse.json({
-      ...data,
-      role: session.role,
-      demoMode: true,
-    });
+    return NextResponse.json({ ...data, role: session.role, demoMode: true });
   }
 
-  // Agents: personal stats only — no team-wide numbers or per-agent list
-  const data = computeDashboard(tickets, {
+  const data = computeDashboard(listTickets(), listChats(), {
+    scopeAgentId: session.agentId,
     scopeAgentName: session.displayName,
-    includePerAgent: false,
+    roster: meta.roster,
+    users: meta.users,
   });
-  return NextResponse.json({
-    ...data,
-    role: session.role,
-    demoMode: true,
-  });
+  return NextResponse.json({ ...data, role: session.role, demoMode: true });
 }

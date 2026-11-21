@@ -1,69 +1,69 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { differenceInMinutes, formatDistanceToNowStrict, format } from "date-fns";
+import {
+  differenceInMinutes,
+  formatDistanceToNowStrict,
+  format,
+  parseISO,
+} from "date-fns";
 import type { Priority, Ticket } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function priorityLabel(p: Priority): string {
-  return ["Low", "Normal", "High", "Urgent"][p] ?? "Normal";
+export function priorityLabel(p: Priority | number): string {
+  return ["Low", "Medium", "High", "Urgent"][p] ?? "Low";
 }
 
-export function slaInfo(deadline?: string, failed?: boolean) {
-  if (!deadline) return { label: "No SLA", tone: "muted" as const, breached: false };
-  const mins = differenceInMinutes(new Date(deadline), new Date());
-  if (failed || mins < 0) {
-    return {
-      label: `Breached ${formatDistanceToNowStrict(new Date(deadline))} ago`,
-      tone: "danger" as const,
-      breached: true,
-    };
-  }
-  if (mins < 60 * 4) {
-    return {
-      label: `Due in ${formatDistanceToNowStrict(new Date(deadline))}`,
-      tone: "warn" as const,
-      breached: false,
-    };
-  }
-  return {
-    label: `Due ${format(new Date(deadline), "dd MMM HH:mm")}`,
-    tone: "ok" as const,
-    breached: false,
-  };
-}
-
-export function relativeTime(iso: string) {
+export function formatIst(iso?: string | null) {
+  if (!iso) return "—";
   try {
-    return formatDistanceToNowStrict(new Date(iso), { addSuffix: true });
+    const d = parseISO(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
+    return format(d, "dd MMM HH:mm") + " IST";
   } catch {
     return iso;
   }
 }
 
-export function isOpenTicket(t: Ticket) {
-  if (t.closed) return false;
-  const closed = new Set([
-    "Solved",
-    "Closed",
-    "Cancelled",
-    "Converted",
-    "Done",
-    "Merged",
-    "Unqualify",
-    "Enrolled",
-  ]);
-  return !closed.has(t.stage);
+export function relativeTime(iso: string) {
+  try {
+    const d = parseISO(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
+    return formatDistanceToNowStrict(d, { addSuffix: true });
+  } catch {
+    return iso;
+  }
 }
 
-export function previewText(body: string, n = 90) {
-  const clean = body.replace(/\s+/g, " ").trim();
-  return clean.length > n ? clean.slice(0, n - 1) + "…" : clean;
+export function slaInfo(deadline?: string, failed?: boolean) {
+  if (!deadline && !failed)
+    return { label: "No SLA", tone: "muted" as const, breached: false };
+  if (failed || (deadline && differenceInMinutes(new Date(deadline.includes("T") ? deadline : deadline.replace(" ", "T") + "Z"), new Date()) < 0)) {
+    return {
+      label: deadline
+        ? `Breached ${formatDistanceToNowStrict(new Date(deadline.includes("T") ? deadline : deadline.replace(" ", "T") + "Z"))} ago`
+        : "Breached",
+      tone: "danger" as const,
+      breached: true,
+    };
+  }
+  if (!deadline) return { label: "Ongoing", tone: "ok" as const, breached: false };
+  const end = new Date(deadline.includes("T") ? deadline : deadline.replace(" ", "T") + "Z");
+  const mins = differenceInMinutes(end, new Date());
+  if (mins < 60 * 4) {
+    return {
+      label: `Due in ${formatDistanceToNowStrict(end)}`,
+      tone: "warn" as const,
+      breached: false,
+    };
+  }
+  return {
+    label: `Due ${format(end, "dd MMM HH:mm")}`,
+    tone: "ok" as const,
+    breached: false,
+  };
 }
 
-/** Format minute counts as readable duration, e.g. 973 → "16h 13m". */
 export function formatDurationMins(mins: number): string {
   const total = Math.max(0, Math.round(mins));
   if (total < 60) return `${total}m`;
@@ -76,4 +76,27 @@ export function formatDurationMins(mins: number): string {
   if (minutes > 0 && days === 0) parts.push(`${minutes}m`);
   else if (minutes > 0 && hours === 0) parts.push(`${minutes}m`);
   return parts.join(" ") || "0m";
+}
+
+export function formatDurationHours(hours: number | false | null | undefined): string {
+  if (hours === false || hours == null || Number.isNaN(Number(hours))) return "—";
+  return formatDurationMins(Number(hours) * 60);
+}
+
+export function isOpenTicket(t: Ticket) {
+  return !t.stage_fold;
+}
+
+export function previewText(body: string, n = 90) {
+  const clean = (body || "").replace(/\s+/g, " ").trim();
+  return clean.length > n ? clean.slice(0, n - 1) + "…" : clean;
+}
+
+export function deliveryTicks(state?: string) {
+  if (!state) return "";
+  if (state === "read") return "✓✓";
+  if (state === "delivered") return "✓✓";
+  if (state === "sent") return "✓";
+  if (state === "error" || state === "bounced" || state === "failed") return "!";
+  return "";
 }
