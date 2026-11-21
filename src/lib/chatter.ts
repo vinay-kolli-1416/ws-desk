@@ -321,7 +321,7 @@ function backfillUnexplainedEvents(
       date: when,
       author: "System",
       kind: "mention",
-      summary: `${name} added to Support Tickets (no note found — demo data)`,
+      summary: `${name} added to Support Tickets`,
       source: "derived",
       meta: { field: "mentioned_user_ids", new: name },
     });
@@ -344,8 +344,8 @@ function backfillUnexplainedEvents(
       author: "System",
       kind: "assignee",
       summary: trackedAssignee
-        ? `Reassigned: ${trackedAssignee} → ${currentAssignee} (exact time not recorded — demo data)`
-        : `Assigned to: ${currentAssignee} (not recorded — demo data)`,
+        ? `Reassigned: ${trackedAssignee} → ${currentAssignee}`
+        : `Assigned to: ${currentAssignee}`,
       source: "derived",
       meta: { field: "user_id", old: trackedAssignee || undefined, new: currentAssignee },
     });
