@@ -15,6 +15,7 @@ import {
   Command,
   Lock,
   ChevronDown,
+  Reply,
 } from "lucide-react";
 import {
   cn,
@@ -22,6 +23,8 @@ import {
   priorityLabel,
   formatIst,
   splitEmailBody,
+  avatarColor,
+  avatarInitial,
 } from "@/lib/utils";
 import {
   CannedBrowseButton,
@@ -1084,7 +1087,16 @@ export function InboxApp() {
                             message={m}
                             ticketSubject={ticket?.clean_subject || ""}
                             customerEmail={ticket?.masked_email || ""}
+                            customerName={conv?.display_name}
                             agentEmail="c***@waterscience.in"
+                            onReply={
+                              readOnly
+                                ? undefined
+                                : () => {
+                                    setComposerMode("reply");
+                                    setComposerExpanded(true);
+                                  }
+                            }
                           />
                         );
                       })}
@@ -1915,12 +1927,16 @@ function EmailMessageCard({
   message,
   ticketSubject,
   customerEmail,
+  customerName,
   agentEmail,
+  onReply,
 }: {
   message: TimelineMsg;
   ticketSubject: string;
   customerEmail: string;
+  customerName?: string;
   agentEmail: string;
+  onReply?: () => void;
 }) {
   const [showQuoted, setShowQuoted] = useState(false);
   const { main, quoted } = useMemo(
@@ -1931,6 +1947,7 @@ function EmailMessageCard({
   const isAgent = message.role === "agent" || message.role === "lead";
   const fromEmail = isAgent ? agentEmail : customerEmail || message.email || "";
   const toEmail = isAgent ? customerEmail || "customer" : agentEmail;
+  const toLabel = isAgent ? customerName || toEmail || "customer" : "me";
   const showSubject =
     message.subject &&
     ticketSubject &&
@@ -1947,8 +1964,11 @@ function EmailMessageCard({
           <Lock className="h-3.5 w-3.5 text-amber-700" />
           <span className="font-semibold text-amber-900">Internal note</span>
           <span className="text-amber-800/70">{message.author}</span>
-          <span className="ml-auto text-amber-800/60">
-            {formatIst(message.date)}
+          <span
+            className="ml-auto text-amber-800/60"
+            title={formatIst(message.date)}
+          >
+            {relativeTime(message.date)}
           </span>
         </div>
         <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-amber-950">
@@ -1963,13 +1983,22 @@ function EmailMessageCard({
       data-testid="timeline-message"
       data-email-kind={isAgent ? "out" : "in"}
       className={cn(
-        "rounded-xl border bg-white px-5 py-4 shadow-sm",
+        "group rounded-xl border bg-white px-5 py-4 shadow-sm transition hover:shadow-md",
         isAgent
           ? "border-l-[3px] border-l-[#004E91] border-slate-200"
           : "border-slate-200"
       )}
     >
       <header className="flex items-start gap-3">
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[14px] font-semibold",
+            avatarColor(message.author || "?").bg,
+            avatarColor(message.author || "?").fg
+          )}
+        >
+          {avatarInitial(message.author)}
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-[14px] font-semibold text-[#0f1c2e]">
@@ -1984,18 +2013,33 @@ function EmailMessageCard({
               </span>
             ) : null}
           </div>
-          <p className="mt-0.5 text-[12px] text-slate-500">
-            To: {toEmail || "—"}
-          </p>
+          <p className="mt-0.5 text-[12px] text-slate-500">to {toLabel}</p>
           {showSubject ? (
             <p className="mt-0.5 text-[12px] text-slate-500">
               Subject: {message.subject}
             </p>
           ) : null}
         </div>
-        <time className="shrink-0 text-[12px] text-slate-400">
-          {formatIst(message.date)}
-        </time>
+        <div className="flex shrink-0 items-center gap-1">
+          <time
+            className="text-[12px] text-slate-400 group-hover:hidden"
+            title={formatIst(message.date)}
+          >
+            {relativeTime(message.date)}
+          </time>
+          {onReply ? (
+            <div className="hidden items-center gap-0.5 group-hover:flex">
+              <button
+                type="button"
+                onClick={onReply}
+                title="Reply"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#004E91]"
+              >
+                <Reply className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : null}
+        </div>
       </header>
       <div className="mt-3 whitespace-pre-wrap text-[14px] leading-relaxed text-slate-800">
         {main || message.body}

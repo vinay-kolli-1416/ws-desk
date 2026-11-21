@@ -16,6 +16,11 @@ export function priorityLabel(p: Priority | number): string {
   return ["Low", "Medium", "High", "Urgent"][p] ?? "Low";
 }
 
+export function avatarInitial(name?: string) {
+  const s = String(name || "").trim();
+  return s ? s[0].toUpperCase() : "?";
+}
+
 /** Format a timestamp in Asia/Kolkata (IST). Accepts Odoo IST offsets. */
 export function formatIst(iso?: string | null) {
   if (!iso) return "—";
