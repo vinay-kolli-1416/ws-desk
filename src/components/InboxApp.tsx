@@ -769,6 +769,21 @@ export function InboxApp() {
                     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                       {item.stage_name}
                     </span>
+                    {item.priority >= 3 ? (
+                      <span
+                        className="rounded-full bg-[#FDECEE] px-2 py-0.5 text-[11px] font-medium text-[#C0394A]"
+                        data-testid="priority-badge-urgent"
+                      >
+                        Urgent
+                      </span>
+                    ) : item.priority === 2 ? (
+                      <span
+                        className="rounded-full bg-[#FDF0E8] px-2 py-0.5 text-[11px] font-medium text-[#C45C26]"
+                        data-testid="priority-badge-high"
+                      >
+                        High
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </button>
