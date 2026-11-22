@@ -2034,19 +2034,21 @@ function LinkedWhatsAppCard({
   );
 }
 
-const URL_RE = /(https?:\/\/[^\s<>"')\]]+)/g;
+const URL_RE =
+  /((?:https?:\/\/|www\.)[^\s<>"')\]]+)/g;
 
-/** Turn bare URLs in plain text into real clickable links. */
+/** Turn bare URLs (with or without a protocol) in plain text into real clickable links. */
 function linkify(text: string) {
   const parts = text.split(URL_RE);
   return parts.map((part, i) => {
     if (i % 2 === 1) {
       const clean = part.replace(/[.,;:]+$/, "");
       const trailing = part.slice(clean.length);
+      const href = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
       return (
         <span key={i}>
           <a
-            href={clean}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="text-[#004E91] underline underline-offset-2 hover:text-[#003A6E]"
