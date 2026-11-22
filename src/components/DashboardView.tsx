@@ -23,7 +23,13 @@ type Dash = {
     missed: number;
   };
   avgFirstResponseLabel: string;
-  agentWorkload: { first_name: string; open: number; sla: number; wa: number; online: boolean }[];
+  agentWorkload: {
+    first_name: string;
+    email_open: number;
+    email_sla: number;
+    wa_open: number;
+    online: boolean;
+  }[];
   role?: string;
 };
 
@@ -193,8 +199,9 @@ export function DashboardView() {
                     {a.first_name}
                   </span>
                   <span className="text-slate-500">
-                    {a.open} open
-                    {a.sla ? ` · ${a.sla} SLA` : ""}
+                    {a.email_open} open
+                    {a.email_sla ? ` · ${a.email_sla} SLA` : ""}
+                    {a.wa_open ? ` · ${a.wa_open} WA` : ""}
                   </span>
                 </li>
               ))}
