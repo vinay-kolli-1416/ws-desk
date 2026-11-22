@@ -1961,7 +1961,7 @@ export function InboxApp() {
                       },
                     }
                   : null,
-                !readOnly
+                !readOnly && teamStages.some((s) => s.name === "Solved")
                   ? {
                       label: "Mark solved",
                       run: () =>
