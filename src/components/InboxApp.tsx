@@ -989,20 +989,24 @@ export function InboxApp() {
                           >
                             Add tag…
                           </MenuItem>
-                          <MenuItem
-                            onClick={() =>
-                              patchTicket({ stage_name: "Solved" })
-                            }
-                          >
-                            Mark solved
-                          </MenuItem>
-                          <MenuItem
-                            onClick={() =>
-                              patchTicket({ stage_name: "Cancelled" })
-                            }
-                          >
-                            Cancel ticket
-                          </MenuItem>
+                          {teamStages.some((s) => s.name === "Solved") ? (
+                            <MenuItem
+                              onClick={() =>
+                                patchTicket({ stage_name: "Solved" })
+                              }
+                            >
+                              Mark solved
+                            </MenuItem>
+                          ) : null}
+                          {teamStages.some((s) => s.name === "Cancelled") ? (
+                            <MenuItem
+                              onClick={() =>
+                                patchTicket({ stage_name: "Cancelled" })
+                              }
+                            >
+                              Cancel ticket
+                            </MenuItem>
+                          ) : null}
                           <MenuItem
                             onClick={() => {
                               setMergeQuery("");

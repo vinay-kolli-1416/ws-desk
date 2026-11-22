@@ -680,9 +680,14 @@ export function patchTicket(
     write_date: new Date().toISOString().replace("T", " ").slice(0, 19),
   };
   if (patch.stage_name || patch.stage_id) {
+    const teamId = (patch.team_id ?? existing.team_id) as number;
     const stage =
-      stages.find((s) => s.id === patch.stage_id) ||
-      stages.find((s) => s.name === patch.stage_name);
+      stages.find(
+        (s) => s.id === patch.stage_id && s.team_ids.includes(teamId)
+      ) ||
+      stages.find(
+        (s) => s.name === patch.stage_name && s.team_ids.includes(teamId)
+      );
     if (stage) {
       next.stage_id = stage.id;
       next.stage_name = stage.name;
