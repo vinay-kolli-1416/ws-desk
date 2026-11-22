@@ -22,6 +22,14 @@ type Dash = {
     bot: number;
     missed: number;
   };
+  email: {
+    newToday: number;
+    solvedToday: number;
+  };
+  whatsapp: {
+    closedToday: number;
+  };
+  csat: { Great: number; Okay: number; "Not Good": number; total: number };
   avgFirstResponseLabel: string;
   agentWorkload: {
     first_name: string;
@@ -33,11 +41,17 @@ type Dash = {
   role?: string;
 };
 
+const DAY_OPTIONS = [
+  { value: 0, label: "Today" },
+  { value: -1, label: "Yesterday" },
+];
+
 export function DashboardView() {
   const [data, setData] = useState<Dash | null>(null);
   const [error, setError] = useState("");
   const [agentFilter, setAgentFilter] = useState("");
   const [agents, setAgents] = useState<{ first_name: string }[]>([]);
+  const [day, setDay] = useState(0);
 
   useEffect(() => {
     fetch("/api/meta")
@@ -47,21 +61,25 @@ export function DashboardView() {
   }, []);
 
   useEffect(() => {
-    const qs = agentFilter ? `?agent=${encodeURIComponent(agentFilter)}` : "";
-    fetch(`/api/dashboard${qs}`)
+    const params = new URLSearchParams();
+    if (agentFilter) params.set("agent", agentFilter);
+    if (day) params.set("day", String(day));
+    const qs = params.toString();
+    fetch(`/api/dashboard${qs ? `?${qs}` : ""}`)
       .then(async (r) => {
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || "Failed");
         setData(j);
       })
       .catch((e) => setError(e.message));
-  }, [agentFilter]);
+  }, [agentFilter, day]);
 
   if (error) return <p className="p-8 text-sm text-red-600">{error}</p>;
   if (!data) return <p className="p-8 text-sm text-slate-500">Loading…</p>;
 
   const stages = Object.entries(data.byStage).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const max = Math.max(1, ...stages.map(([, n]) => n));
+  const dayLabel = DAY_OPTIONS.find((d) => d.value === day)?.label || "Today";
 
   return (
     <div
@@ -78,21 +96,44 @@ export function DashboardView() {
             {data.personal ? "Your open work at a glance" : "Customer Care performance"}
           </p>
         </div>
-        {data.role === "lead" ? (
-          <select
-            value={agentFilter}
-            onChange={(e) => setAgentFilter(e.target.value)}
-            data-testid="dashboard-agent-filter"
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+        <div className="flex items-center gap-2">
+          <div
+            className="flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm"
+            data-testid="dashboard-day-toggle"
           >
-            <option value="">All agents</option>
-            {agents.map((a) => (
-              <option key={a.first_name} value={a.first_name}>
-                {a.first_name}
-              </option>
+            {DAY_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                data-testid={`dashboard-day-${opt.label.toLowerCase()}`}
+                onClick={() => setDay(opt.value)}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-sm font-medium transition",
+                  day === opt.value
+                    ? "bg-[#004E91] text-white"
+                    : "text-slate-500 hover:bg-slate-50"
+                )}
+              >
+                {opt.label}
+              </button>
             ))}
-          </select>
-        ) : null}
+          </div>
+          {data.role === "lead" ? (
+            <select
+              value={agentFilter}
+              onChange={(e) => setAgentFilter(e.target.value)}
+              data-testid="dashboard-agent-filter"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm"
+            >
+              <option value="">All agents</option>
+              {agents.map((a) => (
+                <option key={a.first_name} value={a.first_name}>
+                  {a.first_name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -133,6 +174,29 @@ export function DashboardView() {
             </p>
           </div>
         ))}
+      </div>
+
+      <div
+        className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
+        data-testid="dashboard-day-summary"
+      >
+        <h2 className="text-sm font-semibold text-[#0f1c2e]">{dayLabel}</h2>
+        <div className="mt-4 flex flex-wrap gap-6 text-sm text-slate-600">
+          {(
+            [
+              ["New tickets", data.email.newToday],
+              ["Solved tickets", data.email.solvedToday],
+              ["WhatsApp closed", data.whatsapp.closedToday],
+            ] as [string, number][]
+          ).map(([label, n]) => (
+            <div key={label}>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                {label}
+              </p>
+              <p className="mt-1 text-2xl font-semibold text-[#0f1c2e]">{n}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div
@@ -209,13 +273,160 @@ export function DashboardView() {
           </div>
         ) : (
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
-            <h2 className="text-sm font-semibold text-[#0f1c2e]">Focus</h2>
-            <p className="mt-4 text-sm text-slate-600">
-              Your open WhatsApp conversations and SLA items appear above.
-            </p>
+            <h2 className="text-sm font-semibold text-[#0f1c2e]">CSAT (all time)</h2>
+            <div className="mt-4 flex gap-6 text-sm">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                  Great
+                </p>
+                <p className="mt-1 text-2xl font-semibold text-emerald-600">
+                  {data.csat.Great}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                  Okay
+                </p>
+                <p className="mt-1 text-2xl font-semibold text-amber-600">
+                  {data.csat.Okay}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                  Not good
+                </p>
+                <p className="mt-1 text-2xl font-semibold text-[#E83848]">
+                  {data.csat["Not Good"]}
+                </p>
+              </div>
+            </div>
           </div>
         )}
       </div>
+
+      <div className="mt-6">
+        <NotesWidget />
+      </div>
+    </div>
+  );
+}
+
+type Note = { id: number; text: string; done: boolean; created_at: string };
+
+function NotesWidget() {
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [draft, setDraft] = useState("");
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/notes")
+      .then((r) => r.json())
+      .then((d) => setNotes(d.notes || []))
+      .finally(() => setLoaded(true));
+  }, []);
+
+  async function add() {
+    const text = draft.trim();
+    if (!text) return;
+    setDraft("");
+    const res = await fetch("/api/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json();
+    if (data.notes) setNotes(data.notes);
+  }
+
+  async function toggle(id: number, done: boolean) {
+    setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, done } : n)));
+    const res = await fetch("/api/notes", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, done }),
+    });
+    const data = await res.json();
+    if (data.notes) setNotes(data.notes);
+  }
+
+  async function remove(id: number) {
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    const res = await fetch("/api/notes", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const data = await res.json();
+    if (data.notes) setNotes(data.notes);
+  }
+
+  const pending = notes.filter((n) => !n.done);
+  const done = notes.filter((n) => n.done);
+
+  return (
+    <div
+      className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
+      data-testid="notes-widget"
+    >
+      <h2 className="text-sm font-semibold text-[#0f1c2e]">My notes / to-do</h2>
+      <p className="mt-1 text-[12px] text-slate-400">
+        Private to you — only visible on this device (demo, local only).
+      </p>
+      <div className="mt-3 flex gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") add();
+          }}
+          placeholder="Add a note or to-do…"
+          data-testid="notes-input"
+          className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#004E91]/40"
+        />
+        <button
+          type="button"
+          onClick={add}
+          data-testid="notes-add"
+          className="rounded-xl bg-[#004E91] px-4 py-2 text-sm font-medium text-white"
+        >
+          Add
+        </button>
+      </div>
+
+      {loaded && notes.length === 0 ? (
+        <p className="mt-4 text-sm text-slate-400">Nothing here yet.</p>
+      ) : null}
+
+      <ul className="mt-4 space-y-1.5" data-testid="notes-list">
+        {[...pending, ...done].map((n) => (
+          <li
+            key={n.id}
+            className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-slate-50"
+          >
+            <input
+              type="checkbox"
+              checked={n.done}
+              onChange={(e) => toggle(n.id, e.target.checked)}
+              className="h-4 w-4 shrink-0 rounded border-slate-300"
+            />
+            <span
+              className={cn(
+                "flex-1 text-sm",
+                n.done ? "text-slate-400 line-through" : "text-slate-700"
+              )}
+            >
+              {n.text}
+            </span>
+            <button
+              type="button"
+              onClick={() => remove(n.id)}
+              className="shrink-0 text-[12px] text-slate-400 hover:text-[#E83848]"
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -11,6 +11,7 @@ export async function GET(req: Request) {
   }
   const url = new URL(req.url);
   const agentFilter = url.searchParams.get("agent");
+  const dayOffset = Math.max(-6, Math.min(0, Number(url.searchParams.get("day")) || 0));
   const meta = getMeta();
 
   if (isLead(session)) {
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
       scopeAgentName: agent?.first_name,
       roster: meta.roster,
       users: meta.users,
+      dayOffset,
     });
     return NextResponse.json({ ...data, role: session.role, demoMode: true });
   }
@@ -36,6 +38,7 @@ export async function GET(req: Request) {
     scopeAgentName: session.displayName,
     roster: meta.roster,
     users: meta.users,
+    dayOffset,
   });
   return NextResponse.json({ ...data, role: session.role, demoMode: true });
 }

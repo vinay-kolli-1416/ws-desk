@@ -24,11 +24,19 @@ function startOfTodayIst() {
   return new Date(Date.UTC(y, m, d) - istOffsetMs);
 }
 
-function isToday(iso?: string | false) {
+/** [start, end) of the IST day `dayOffset` days back (0 = today, -1 = yesterday). */
+function dayWindowIst(dayOffset: number) {
+  const dayMs = 24 * 60 * 60 * 1000;
+  const start = new Date(startOfTodayIst().getTime() + dayOffset * dayMs);
+  const end = new Date(start.getTime() + dayMs);
+  return { start, end };
+}
+
+function inWindow(iso: string | false | undefined, start: Date, end: Date) {
   if (!iso) return false;
   const t = new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
   if (Number.isNaN(t.getTime())) return false;
-  return t.getTime() >= startOfTodayIst().getTime();
+  return t.getTime() >= start.getTime() && t.getTime() < end.getTime();
 }
 
 export function computeDashboard(
@@ -41,9 +49,12 @@ export function computeDashboard(
     users?: MetaUser[];
     availability?: AgentAvailability[];
     consoleConfig?: ConsoleConfig;
+    /** 0 = today, -1 = yesterday, etc. Only affects the "today" metrics. */
+    dayOffset?: number;
   } = {}
 ) {
   const personal = Boolean(opts.scopeAgentId);
+  const { start: dayStart, end: dayEnd } = dayWindowIst(opts.dayOffset || 0);
   let tix = tickets;
   let wa = chats;
   if (opts.scopeAgentId) {
@@ -76,12 +87,14 @@ export function computeDashboard(
     );
   }).length;
 
-  const newToday = tix.filter((t) => isToday(t.create_date) && isOpenTicket(t)).length;
+  const newToday = tix.filter(
+    (t) => inWindow(t.create_date, dayStart, dayEnd)
+  ).length;
   const solvedToday = tix.filter(
     (t) =>
       t.stage_fold &&
       /solved|closed/i.test(t.stage_name) &&
-      isToday(t.close_date || t.write_date)
+      inWindow(t.close_date || t.write_date, dayStart, dayEnd)
   ).length;
 
   const fakeSession: SessionUser = opts.scopeAgentId
@@ -107,7 +120,7 @@ export function computeDashboard(
   const closedToday = wa.filter(
     (c) =>
       consoleQueue(c) === "closed" &&
-      isToday(c.closed_at || c.last_message_at)
+      inWindow(c.closed_at || c.last_message_at, dayStart, dayEnd)
   ).length;
 
   const config = opts.consoleConfig || getConsoleConfig();

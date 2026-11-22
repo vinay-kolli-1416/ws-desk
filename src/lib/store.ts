@@ -41,6 +41,14 @@ interface DemoOverrides {
   agentAvailability?: AgentAvailability[];
   cannedResponses?: CannedResponse[];
   deletedCannedIds?: number[];
+  agentNotes?: Record<string, AgentNote[]>;
+}
+
+export interface AgentNote {
+  id: number;
+  text: string;
+  done: boolean;
+  created_at: string;
 }
 
 function dataPath(...parts: string[]) {
@@ -63,7 +71,51 @@ function emptyOverrides(): DemoOverrides {
     deletedTicketIds: [],
     cannedResponses: [],
     deletedCannedIds: [],
+    agentNotes: {},
   };
+}
+
+export function getAgentNotes(agentId: number): AgentNote[] {
+  return readOverrides().agentNotes?.[String(agentId)] || [];
+}
+
+export function addAgentNote(agentId: number, text: string): AgentNote[] {
+  const o = readOverrides();
+  if (!o.agentNotes) o.agentNotes = {};
+  const key = String(agentId);
+  const note: AgentNote = {
+    id: Date.now(),
+    text,
+    done: false,
+    created_at: new Date().toISOString().replace("T", " ").slice(0, 19),
+  };
+  o.agentNotes[key] = [...(o.agentNotes[key] || []), note];
+  writeOverrides(o);
+  return o.agentNotes[key];
+}
+
+export function updateAgentNote(
+  agentId: number,
+  noteId: number,
+  patch: { text?: string; done?: boolean }
+): AgentNote[] {
+  const o = readOverrides();
+  const key = String(agentId);
+  o.agentNotes = o.agentNotes || {};
+  o.agentNotes[key] = (o.agentNotes[key] || []).map((n) =>
+    n.id === noteId ? { ...n, ...patch } : n
+  );
+  writeOverrides(o);
+  return o.agentNotes[key];
+}
+
+export function deleteAgentNote(agentId: number, noteId: number): AgentNote[] {
+  const o = readOverrides();
+  const key = String(agentId);
+  o.agentNotes = o.agentNotes || {};
+  o.agentNotes[key] = (o.agentNotes[key] || []).filter((n) => n.id !== noteId);
+  writeOverrides(o);
+  return o.agentNotes[key];
 }
 
 function appendHistory(o: DemoOverrides, ticketId: number, events: ChatterEvent[]) {
