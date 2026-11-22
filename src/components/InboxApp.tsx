@@ -620,10 +620,13 @@ export function InboxApp() {
                     label="Tag"
                     value={filters.tag}
                     onChange={(v) => setFilters((f) => ({ ...f, tag: v }))}
-                    options={(meta?.tag_taxonomy || []).map((t) => [
-                      t.name,
-                      t.canonical || t.name,
-                    ])}
+                    options={Array.from(
+                      new Set(
+                        (meta?.tag_taxonomy || []).map(
+                          (t) => t.canonical || t.name
+                        )
+                      )
+                    ).map((c) => [c, c])}
                   />
                   <button
                     type="button"

@@ -1,4 +1,4 @@
-import type { SessionUser, Ticket, TicketMessage } from "./types";
+import type { SessionUser, Ticket, TicketMessage, TagGroupRef } from "./types";
 import { meaningfulPreview } from "./utils";
 import { cleanCustomerName } from "./names";
 import { canEditTicket } from "./access";
@@ -22,6 +22,7 @@ export interface InboxRow {
   stage_name: string;
   stage_fold: boolean;
   tags: string[];
+  tag_groups: TagGroupRef[];
   mentioned_user_ids: number[];
   can_edit: boolean;
   sla_breached: boolean;
@@ -74,6 +75,7 @@ export function buildTicketInbox(
         stage_name: t.stage_name,
         stage_fold: t.stage_fold,
         tags: t.tags,
+        tag_groups: t.tag_groups || [],
         mentioned_user_ids: t.mentioned_user_ids || [],
         can_edit: canEditTicket(t, session),
       } satisfies InboxRow;
@@ -106,7 +108,12 @@ export function filterInboxRows(
     list = list.filter((r) => r.stage_name === tab);
 
   if (opts.team) list = list.filter((r) => r.team_name === opts.team);
-  if (opts.tag) list = list.filter((r) => r.tags.includes(opts.tag!));
+  if (opts.tag)
+    list = list.filter(
+      (r) =>
+        r.tags.includes(opts.tag!) ||
+        r.tag_groups.some((g) => g.canonical === opts.tag)
+    );
   if (opts.priority !== undefined && opts.priority !== "")
     list = list.filter((r) => String(r.priority) === opts.priority);
   if (opts.assignee === "unassigned") list = list.filter((r) => !r.assignee);
