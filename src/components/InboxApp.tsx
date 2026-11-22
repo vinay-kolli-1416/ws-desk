@@ -90,6 +90,10 @@ type TicketDetail = {
   linked_orders: { name: string; state?: string; amount_total?: number; awb?: string }[];
   related?: boolean;
   mentioned_user_ids?: number[];
+  ws_zoho_ticket_number?: string | null;
+  ws_is_merged?: boolean;
+  ws_merged_into_id?: number | null;
+  ws_merged_into_ref?: string | null;
   can_edit?: boolean;
 };
 
@@ -201,6 +205,8 @@ export function InboxApp() {
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showMergePicker, setShowMergePicker] = useState(false);
+  const [mergeQuery, setMergeQuery] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showSystem, setShowSystem] = useState(false);
@@ -391,6 +397,11 @@ export function InboxApp() {
     const data = await res.json();
     setNotice(data.notice || data.error || "");
     await refresh();
+  }
+
+  async function mergeInto(targetId: number) {
+    await patchTicket({ merge_into: targetId });
+    setShowMergePicker(false);
   }
 
   async function addTag(name: string) {
@@ -967,9 +978,8 @@ export function InboxApp() {
                           </MenuItem>
                           <MenuItem
                             onClick={() => {
-                              const target = prompt("Merge into ticket id?");
-                              if (target)
-                                patchTicket({ merge_into: Number(target) });
+                              setMergeQuery("");
+                              setShowMergePicker(true);
                             }}
                           >
                             Merge into…
@@ -1021,6 +1031,30 @@ export function InboxApp() {
                 ) : null}
               </div>
             </header>
+
+            {ticket.ws_is_merged ? (
+              <div
+                className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-50 px-4 py-2 text-[13px] text-amber-900 md:px-8"
+                data-testid="merged-banner"
+              >
+                <span>This ticket was merged into</span>
+                {ticket.ws_merged_into_id ? (
+                  <button
+                    type="button"
+                    className="font-semibold underline underline-offset-2 hover:text-amber-700"
+                    onClick={() =>
+                      setSelectedId(`t-${ticket.ws_merged_into_id}`)
+                    }
+                  >
+                    #{ticket.ws_merged_into_ref || ticket.ws_merged_into_id}
+                  </button>
+                ) : (
+                  <span className="font-semibold">
+                    another ticket (not recorded)
+                  </span>
+                )}
+              </div>
+            ) : null}
 
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 flex-col">
@@ -1392,6 +1426,14 @@ export function InboxApp() {
                       <p className="text-slate-500">
                         {ticket.masked_email || "—"}
                       </p>
+                      {ticket.ws_zoho_ticket_number ? (
+                        <p
+                          className="mt-1 text-[12px] text-slate-400"
+                          data-testid="zoho-ticket-number"
+                        >
+                          Legacy Zoho ticket: #{ticket.ws_zoho_ticket_number}
+                        </p>
+                      ) : null}
                     </section>
 
                     <section className="space-y-3" data-testid="details-fields">
@@ -1786,6 +1828,75 @@ export function InboxApp() {
                   <p className="text-sm font-medium">{t.name}</p>
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {showMergePicker ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]">
+          <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <h3 className="font-semibold text-[#0f1c2e]">
+                Merge this ticket into…
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMergePicker(false)}
+              >
+                <X className="h-4 w-4 text-slate-400" />
+              </button>
+            </div>
+            <div className="border-b border-slate-100 p-3">
+              <input
+                autoFocus
+                value={mergeQuery}
+                onChange={(e) => setMergeQuery(e.target.value)}
+                placeholder="Search by ticket number or subject…"
+                data-testid="merge-search"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#004E91]"
+              />
+            </div>
+            <div
+              className="min-h-0 flex-1 overflow-y-auto p-2"
+              data-testid="merge-picker"
+            >
+              {(() => {
+                const qNorm = mergeQuery.trim().toLowerCase();
+                const candidates = items
+                  .filter((r) => r.primary_ticket_id !== ticket?.id)
+                  .filter(
+                    (r) =>
+                      !qNorm ||
+                      String(r.primary_ticket_id).includes(qNorm) ||
+                      r.subject?.toLowerCase().includes(qNorm) ||
+                      r.display_name?.toLowerCase().includes(qNorm)
+                  )
+                  .slice(0, 30);
+                if (!candidates.length) {
+                  return (
+                    <p className="py-8 text-center text-[13px] text-slate-400">
+                      No matching tickets in the current list — try switching
+                      to All Tickets, or search by exact ticket number.
+                    </p>
+                  );
+                }
+                return candidates.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className="mb-1 w-full rounded-xl p-3 text-left hover:bg-slate-50"
+                    onClick={() => mergeInto(r.primary_ticket_id)}
+                  >
+                    <p className="text-sm font-medium">
+                      #{r.primary_ticket_id} · {r.display_name}
+                    </p>
+                    <p className="truncate text-[12px] text-slate-500">
+                      {r.subject}
+                    </p>
+                  </button>
+                ));
+              })()}
             </div>
           </div>
         </div>

@@ -153,6 +153,9 @@ export interface Ticket {
   ws_whatsapp_channel_id: number | false;
   ws_needs_agent_reply: boolean;
   ws_is_merged: boolean;
+  ws_merged_into_id?: number;
+  ws_merged_into_ref?: string;
+  ws_zoho_ticket_number?: string | false;
   customer_key: string;
   extracted_order_ids: string[];
   extracted_awbs: string[];

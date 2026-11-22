@@ -169,6 +169,9 @@ function normalizeTicket(raw: Record<string, unknown>): Ticket {
     ws_whatsapp_channel_id: tupleId(raw.ws_whatsapp_channel_id) || false,
     ws_needs_agent_reply: Boolean(raw.ws_needs_agent_reply),
     ws_is_merged: Boolean(raw.ws_is_merged),
+    ws_zoho_ticket_number: raw.ws_zoho_ticket_number
+      ? String(raw.ws_zoho_ticket_number)
+      : false,
     customer_key: String(raw.customer_key || ""),
     extracted_order_ids: Array.isArray(raw.extracted_order_ids)
       ? (raw.extracted_order_ids as string[])
@@ -948,6 +951,8 @@ export function mergeTickets(
     stage_id: mergedStage?.id || 26,
     stage_fold: true,
     ws_is_merged: true,
+    ws_merged_into_id: target.id,
+    ws_merged_into_ref: target.ticket_ref,
     write_date: now,
     close_date: now,
   };

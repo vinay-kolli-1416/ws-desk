@@ -117,6 +117,10 @@ export async function GET(
           linked_orders: ticket.linked_orders,
           channel: ticket.channel,
           mentioned_user_ids: ticket.mentioned_user_ids || [],
+          ws_zoho_ticket_number: ticket.ws_zoho_ticket_number || null,
+          ws_is_merged: ticket.ws_is_merged || false,
+          ws_merged_into_id: ticket.ws_merged_into_id || null,
+          ws_merged_into_ref: ticket.ws_merged_into_ref || null,
           can_edit: canEdit,
         },
         ...relatedTickets.map((t) => ({
