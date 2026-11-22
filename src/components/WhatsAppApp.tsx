@@ -8,7 +8,6 @@ import {
   X,
   PanelRight,
   Lock,
-  FileText,
   Mail,
   Users,
   Settings,
@@ -22,6 +21,11 @@ import {
   avatarColor,
 } from "@/lib/utils";
 import { chatStatusLabel, WA_QUEUES } from "@/lib/whatsapp";
+import {
+  CannedBrowseButton,
+  CannedMenu,
+  useCannedSlash,
+} from "@/components/CannedPicker";
 
 type Meta = {
   wa_templates: {
@@ -322,6 +326,13 @@ export function WhatsAppApp() {
         )
     );
   }, [meta]);
+
+  const cannedItems = meta?.canned_responses || [];
+  const cannedCtx = {
+    agentName: meta?.session.displayName,
+    customerName: chat?.display_name || chat?.customer_name,
+  };
+  const canned = useCannedSlash(draft, cannedItems, setDraft, cannedCtx);
 
   const tagOptions = useMemo(() => {
     const fromMeta = (meta?.tags || []).map((t) => t.name).filter(Boolean);
@@ -1130,33 +1141,36 @@ export function WhatsAppApp() {
                         >
                           Note
                         </button>
-                        <button
-                          type="button"
-                          className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-white"
-                          title="Canned"
-                          data-testid="wa-canned"
-                          onClick={() => {
-                            const c = meta?.canned_responses?.[0];
-                            if (c) setDraft(c.substitution);
-                          }}
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="ml-auto">
+                          <CannedBrowseButton
+                            items={cannedItems}
+                            onPick={(item) => canned.pick(item)}
+                            testId="wa-canned-browse"
+                          />
+                        </div>
                       </div>
-                      <textarea
-                        value={draft}
-                        onChange={(e) => setDraft(e.target.value)}
-                        data-testid="wa-composer"
-                        rows={3}
-                        placeholder={
-                          composerMode === "note"
-                            ? "Internal note…"
-                            : reopenMode === "message"
-                              ? "Message to reopen…"
-                              : "WhatsApp message…"
-                        }
-                        className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
-                      />
+                      <div className="relative">
+                        <CannedMenu
+                          open={canned.open}
+                          items={canned.filtered}
+                          onPick={canned.pick}
+                          testId="wa-canned-menu"
+                        />
+                        <textarea
+                          value={draft}
+                          onChange={(e) => setDraft(e.target.value)}
+                          data-testid="wa-composer"
+                          rows={3}
+                          placeholder={
+                            composerMode === "note"
+                              ? "Internal note…"
+                              : reopenMode === "message"
+                                ? "Message to reopen…"
+                                : "WhatsApp message… type :canned"
+                          }
+                          className="w-full resize-none bg-transparent px-3 py-2.5 text-[14px] outline-none"
+                        />
+                      </div>
                       <div className="flex justify-end px-2 pb-2">
                         <button
                           type="button"
