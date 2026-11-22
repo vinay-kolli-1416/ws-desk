@@ -2034,6 +2034,33 @@ function LinkedWhatsAppCard({
   );
 }
 
+const URL_RE = /(https?:\/\/[^\s<>"')\]]+)/g;
+
+/** Turn bare URLs in plain text into real clickable links. */
+function linkify(text: string) {
+  const parts = text.split(URL_RE);
+  return parts.map((part, i) => {
+    if (i % 2 === 1) {
+      const clean = part.replace(/[.,;:]+$/, "");
+      const trailing = part.slice(clean.length);
+      return (
+        <span key={i}>
+          <a
+            href={clean}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#004E91] underline underline-offset-2 hover:text-[#003A6E]"
+          >
+            {clean}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
 function EmailMessageCard({
   message,
   ticketSubject,
@@ -2083,7 +2110,7 @@ function EmailMessageCard({
           </span>
         </div>
         <div className="whitespace-pre-wrap text-[14px] leading-relaxed text-amber-950">
-          {main || message.body}
+          {linkify(main || message.body)}
         </div>
       </article>
     );
@@ -2153,7 +2180,7 @@ function EmailMessageCard({
         </div>
       </header>
       <div className="mt-3 whitespace-pre-wrap text-[14px] leading-relaxed text-slate-800">
-        {main || message.body}
+        {linkify(main || message.body)}
       </div>
       {message.attachments?.length ? (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -2213,7 +2240,7 @@ function EmailMessageCard({
           </button>
           {showQuoted ? (
             <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-slate-500">
-              {quoted}
+              {linkify(quoted)}
             </pre>
           ) : null}
         </div>
