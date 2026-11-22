@@ -125,6 +125,9 @@ export function splitEmailBody(body: string): { main: string; quoted: string } {
   if (!text.trim()) return { main: "", quoted: "" };
 
   const patterns = [
+    // "On <date>, <name> wrote:" — tolerate it being wrapped across lines
+    // (common when the original HTML laid the date/name out in table cells).
+    /\n\s*On[ \t]*\n?[\s\S]{3,200}?\bwrote:[ \t]*\n/i,
     /\nOn .{10,120} wrote:\s*\n/i,
     /\n-{2,}\s*Forwarded message\s*-{2,}/i,
     /\nFrom:\s+.+\nSent:\s+/i,
