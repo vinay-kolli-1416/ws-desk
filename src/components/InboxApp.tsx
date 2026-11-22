@@ -66,6 +66,7 @@ type Row = {
   stage_name: string;
   stage_fold?: boolean;
   tags: string[];
+  sla_breached?: boolean;
 };
 
 type TicketDetail = {
@@ -782,6 +783,14 @@ export function InboxApp() {
                         data-testid="priority-badge-high"
                       >
                         High
+                      </span>
+                    ) : null}
+                    {item.sla_breached ? (
+                      <span
+                        className="rounded-full bg-[#FDECEE] px-2 py-0.5 text-[11px] font-medium text-[#C0394A]"
+                        data-testid="sla-badge-breached"
+                      >
+                        SLA breached
                       </span>
                     ) : null}
                   </div>

@@ -24,6 +24,7 @@ export interface InboxRow {
   tags: string[];
   mentioned_user_ids: number[];
   can_edit: boolean;
+  sla_breached: boolean;
 }
 
 function lastCustomerSpoke(messages: TicketMessage[]): boolean {
@@ -51,6 +52,8 @@ export function buildTicketInbox(
           lastCustomerSpoke(t.messages) ||
           t.stage_name === "New" ||
           t.stage_name === "In Progress");
+      const slaBreached =
+        !t.stage_fold && (t.sla_fail || t.sla_status === "failed");
       return {
         id: `t-${t.id}`,
         customer_key: t.customer_key || `ticket:${t.id}`,
@@ -59,9 +62,8 @@ export function buildTicketInbox(
         preview: meaningfulPreview(t.messages, t.clean_subject),
         channel,
         updated_at: t.write_date,
-        alert:
-          (!t.stage_fold && (t.sla_fail || t.sla_status === "failed")) ||
-          needsAttention,
+        alert: slaBreached || needsAttention,
+        sla_breached: slaBreached,
         primary_ticket_id: t.id,
         ticket_ids: [t.id],
         chat_ids: t.linked_chat_ids || [],
