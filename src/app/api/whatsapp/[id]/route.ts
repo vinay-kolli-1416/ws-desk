@@ -272,18 +272,6 @@ export async function PATCH(
     }
 
     if (body.body || (body.attachments || []).length) {
-      if (
-        !body.internal &&
-        existing.window_status === "expired"
-      ) {
-        return NextResponse.json(
-          {
-            error:
-              "24-hour window closed — send a template to message the customer.",
-          },
-          { status: 400 }
-        );
-      }
       let text = fillCanned(String(body.body || ""), {
         agentName: session.displayName,
         customerName: existing.display_name,
