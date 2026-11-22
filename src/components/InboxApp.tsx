@@ -2351,7 +2351,10 @@ function isTrackingKind(kind: string) {
 function HistoryRow({ event }: { event: HistoryEvent }) {
   const [open, setOpen] = useState(false);
   const hasBody = Boolean(event.body && event.body.trim());
-  const tracking = isTrackingKind(event.kind) && event.meta?.old != null;
+  const tracking =
+    isTrackingKind(event.kind) &&
+    event.meta?.old != null &&
+    event.meta?.new != null;
 
   if (tracking) {
     const label =
