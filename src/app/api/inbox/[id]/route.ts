@@ -112,6 +112,12 @@ export async function GET(
           sla_status: ticket.sla_status,
           sla_deadline: ticket.sla_deadline,
           sla_policies: ticket.sla_policies,
+          create_date: ticket.create_date,
+          close_date: ticket.close_date || null,
+          first_response_hours:
+            typeof ticket.first_response_hours === "number"
+              ? ticket.first_response_hours
+              : null,
           masked_phone: ticket.masked_phone,
           masked_email: ticket.masked_email,
           linked_orders: ticket.linked_orders,

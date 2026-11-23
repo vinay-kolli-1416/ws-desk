@@ -34,6 +34,24 @@ import {
   type CannedItem,
 } from "@/components/CannedPicker";
 
+function parseIstMs(iso?: string | null): number | null {
+  if (!iso) return null;
+  const raw = iso.includes("T") ? iso : iso.replace(" ", "T");
+  const withTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw}+05:30`;
+  const ms = new Date(withTz).getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function formatDuration(ms: number): string {
+  const totalMin = Math.max(0, Math.round(ms / 60000));
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h <= 0) return `${m}m`;
+  const d = Math.floor(h / 24);
+  if (d > 0) return `${d}d ${h % 24}h`;
+  return `${h}h ${m}m`;
+}
+
 type Meta = {
   stages: { id: number; name: string; fold: boolean; team_ids: number[]; sequence: number }[];
   teams: { id: number; name: string; stage_ids: number[] }[];
@@ -86,6 +104,9 @@ type TicketDetail = {
   sla_status: string;
   sla_deadline?: string;
   sla_policies: { name: string; target: string; status: string; deadline?: string }[];
+  create_date?: string;
+  close_date?: string | null;
+  first_response_hours?: number | null;
   masked_phone: string;
   masked_email: string;
   linked_orders: { name: string; state?: string; amount_total?: number; awb?: string }[];
@@ -1630,24 +1651,64 @@ export function InboxApp() {
                           SLA
                         </p>
                         <ul className="mt-2 space-y-2">
-                          {ticket.sla_policies.map((p) => (
-                            <li
-                              key={p.name}
-                              className="rounded-xl bg-slate-50 px-3 py-2"
-                            >
-                              <div className="flex justify-between gap-2">
-                                <span className="text-[13px]">{p.name}</span>
-                                <span className="text-[11px] uppercase text-slate-500">
-                                  {p.status}
-                                </span>
-                              </div>
-                              {p.deadline ? (
-                                <p className="mt-0.5 text-[11px] text-slate-400">
-                                  {formatIst(p.deadline)}
-                                </p>
-                              ) : null}
-                            </li>
-                          ))}
+                          {ticket.sla_policies.map((p) => {
+                            const statusLower = (p.status || "").toLowerCase();
+                            const isReached = statusLower.includes("reach");
+                            const deadlineMs = parseIstMs(p.deadline);
+                            const overdueMs =
+                              deadlineMs != null && !isReached
+                                ? Date.now() - deadlineMs
+                                : 0;
+                            const isFirstResponse = /first response/i.test(
+                              p.name
+                            );
+                            const createMs = parseIstMs(ticket.create_date);
+                            const connectedMs =
+                              isFirstResponse &&
+                              createMs != null &&
+                              typeof ticket.first_response_hours === "number"
+                                ? createMs +
+                                  ticket.first_response_hours * 3600000
+                                : null;
+                            return (
+                              <li
+                                key={p.name}
+                                className="rounded-xl bg-slate-50 px-3 py-2"
+                              >
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[13px]">{p.name}</span>
+                                  <span
+                                    className={cn(
+                                      "text-[11px] uppercase",
+                                      overdueMs > 0
+                                        ? "font-semibold text-[#C0394A]"
+                                        : "text-slate-500"
+                                    )}
+                                  >
+                                    {p.status}
+                                  </span>
+                                </div>
+                                {p.deadline ? (
+                                  <p className="mt-0.5 text-[11px] text-slate-400">
+                                    Due {formatIst(p.deadline)}
+                                  </p>
+                                ) : null}
+                                {overdueMs > 0 ? (
+                                  <p className="mt-0.5 text-[11px] font-medium text-[#C0394A]">
+                                    Breached by {formatDuration(overdueMs)}
+                                  </p>
+                                ) : null}
+                                {connectedMs != null ? (
+                                  <p className="mt-0.5 text-[11px] text-slate-400">
+                                    Agent first replied{" "}
+                                    {formatIst(
+                                      new Date(connectedMs).toISOString()
+                                    )}
+                                  </p>
+                                ) : null}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </section>
                     ) : null}
