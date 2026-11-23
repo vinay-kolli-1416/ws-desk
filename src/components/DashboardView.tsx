@@ -28,6 +28,7 @@ type Dash = {
   };
   whatsapp: {
     closedToday: number;
+    byQueue: Record<string, number>;
   };
   csat: { Great: number; Okay: number; "Not Good": number; total: number };
   avgFirstResponseLabel: string;
@@ -41,17 +42,22 @@ type Dash = {
   role?: string;
 };
 
-const DAY_OPTIONS = [
-  { value: 0, label: "Today" },
-  { value: -1, label: "Yesterday" },
-];
+/** IST calendar date (YYYY-MM-DD) `daysBack` days before now. */
+function istDateString(daysBack: number) {
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const ist = new Date(Date.now() + istOffsetMs - daysBack * 24 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+const TODAY_STR = istDateString(0);
+const YESTERDAY_STR = istDateString(1);
 
 export function DashboardView() {
   const [data, setData] = useState<Dash | null>(null);
   const [error, setError] = useState("");
   const [agentFilter, setAgentFilter] = useState("");
   const [agents, setAgents] = useState<{ first_name: string }[]>([]);
-  const [day, setDay] = useState(0);
+  const [date, setDate] = useState(TODAY_STR);
 
   useEffect(() => {
     fetch("/api/meta")
@@ -63,7 +69,7 @@ export function DashboardView() {
   useEffect(() => {
     const params = new URLSearchParams();
     if (agentFilter) params.set("agent", agentFilter);
-    if (day) params.set("day", String(day));
+    if (date) params.set("date", date);
     const qs = params.toString();
     fetch(`/api/dashboard${qs ? `?${qs}` : ""}`)
       .then(async (r) => {
@@ -72,14 +78,17 @@ export function DashboardView() {
         setData(j);
       })
       .catch((e) => setError(e.message));
-  }, [agentFilter, day]);
+  }, [agentFilter, date]);
 
   if (error) return <p className="p-8 text-sm text-red-600">{error}</p>;
   if (!data) return <p className="p-8 text-sm text-slate-500">Loading…</p>;
 
   const stages = Object.entries(data.byStage).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const max = Math.max(1, ...stages.map(([, n]) => n));
-  const dayLabel = DAY_OPTIONS.find((d) => d.value === day)?.label || "Today";
+  const waQueue = Object.entries(data.whatsapp.byQueue || {});
+  const waMax = Math.max(1, ...waQueue.map(([, n]) => n));
+  const dayLabel =
+    date === TODAY_STR ? "Today" : date === YESTERDAY_STR ? "Yesterday" : date;
 
   return (
     <div
@@ -98,25 +107,43 @@ export function DashboardView() {
         </div>
         <div className="flex items-center gap-2">
           <div
-            className="flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm"
+            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm"
             data-testid="dashboard-day-toggle"
           >
-            {DAY_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                data-testid={`dashboard-day-${opt.label.toLowerCase()}`}
-                onClick={() => setDay(opt.value)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-sm font-medium transition",
-                  day === opt.value
-                    ? "bg-[#004E91] text-white"
-                    : "text-slate-500 hover:bg-slate-50"
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              data-testid="dashboard-day-today"
+              onClick={() => setDate(TODAY_STR)}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-sm font-medium transition",
+                date === TODAY_STR
+                  ? "bg-[#004E91] text-white"
+                  : "text-slate-500 hover:bg-slate-50"
+              )}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              data-testid="dashboard-day-yesterday"
+              onClick={() => setDate(YESTERDAY_STR)}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-sm font-medium transition",
+                date === YESTERDAY_STR
+                  ? "bg-[#004E91] text-white"
+                  : "text-slate-500 hover:bg-slate-50"
+              )}
+            >
+              Yesterday
+            </button>
+            <input
+              type="date"
+              value={date}
+              max={TODAY_STR}
+              onChange={(e) => e.target.value && setDate(e.target.value)}
+              data-testid="dashboard-date-picker"
+              className="rounded-lg border-0 bg-transparent px-2 py-1.5 text-sm text-slate-600 outline-none"
+            />
           </div>
           {data.role === "lead" ? (
             <select
@@ -182,20 +209,30 @@ export function DashboardView() {
       >
         <h2 className="text-sm font-semibold text-[#0f1c2e]">{dayLabel}</h2>
         <div className="mt-4 flex flex-wrap gap-6 text-sm text-slate-600">
-          {(
-            [
-              ["New tickets", data.email.newToday],
-              ["Solved tickets", data.email.solvedToday],
-              ["WhatsApp closed", data.whatsapp.closedToday],
-            ] as [string, number][]
-          ).map(([label, n]) => (
-            <div key={label}>
-              <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                {label}
-              </p>
-              <p className="mt-1 text-2xl font-semibold text-[#0f1c2e]">{n}</p>
-            </div>
-          ))}
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              Email · new tickets
+            </p>
+            <p className="mt-1 text-2xl font-semibold text-[#0f1c2e]">
+              {data.email.newToday}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              Email · solved tickets
+            </p>
+            <p className="mt-1 text-2xl font-semibold text-[#0f1c2e]">
+              {data.email.solvedToday}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              WhatsApp · chats closed
+            </p>
+            <p className="mt-1 text-2xl font-semibold text-[#0f1c2e]">
+              {data.whatsapp.closedToday}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -203,7 +240,9 @@ export function DashboardView() {
         className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
         data-testid="wa-console-kpis"
       >
-        <h2 className="text-sm font-semibold text-[#0f1c2e]">WhatsApp console</h2>
+        <h2 className="text-sm font-semibold text-[#0f1c2e]">
+          WhatsApp console (current, not day-filtered)
+        </h2>
         <div className="mt-4 flex flex-wrap gap-6 text-sm text-slate-600">
           {(
             [
@@ -227,7 +266,7 @@ export function DashboardView() {
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
           <h2 className="text-sm font-semibold text-[#0f1c2e]">
-            {data.personal ? "My stages" : "Open by stage"}
+            Email — {data.personal ? "my stages" : "open by stage"}
           </h2>
           <ul className="mt-4 space-y-3">
             {stages.map(([name, count]) => (
@@ -240,6 +279,28 @@ export function DashboardView() {
                   <div
                     className="h-full rounded-full bg-[#004E91] transition-all"
                     style={{ width: `${(count / max) * 100}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
+          <h2 className="text-sm font-semibold text-[#0f1c2e]">
+            WhatsApp — {data.personal ? "my chats by queue" : "chats by queue"}
+          </h2>
+          <ul className="mt-4 space-y-3" data-testid="wa-by-queue">
+            {waQueue.map(([name, count]) => (
+              <li key={name}>
+                <div className="mb-1 flex justify-between text-[13px]">
+                  <span className="text-slate-700">{name}</span>
+                  <span className="text-slate-400">{count}</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all"
+                    style={{ width: `${(count / waMax) * 100}%` }}
                   />
                 </div>
               </li>

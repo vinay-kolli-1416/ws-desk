@@ -24,12 +24,24 @@ function startOfTodayIst() {
   return new Date(Date.UTC(y, m, d) - istOffsetMs);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** [start, end) of the IST day `dayOffset` days back (0 = today, -1 = yesterday). */
 function dayWindowIst(dayOffset: number) {
-  const dayMs = 24 * 60 * 60 * 1000;
-  const start = new Date(startOfTodayIst().getTime() + dayOffset * dayMs);
-  const end = new Date(start.getTime() + dayMs);
+  const start = new Date(startOfTodayIst().getTime() + dayOffset * DAY_MS);
+  const end = new Date(start.getTime() + DAY_MS);
   return { start, end };
+}
+
+/** [start, end) of the IST calendar day for an explicit "YYYY-MM-DD" date. */
+function dayWindowForDate(dateStr: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!m) return dayWindowIst(0);
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const start = new Date(
+    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - istOffsetMs
+  );
+  return { start, end: new Date(start.getTime() + DAY_MS) };
 }
 
 function inWindow(iso: string | false | undefined, start: Date, end: Date) {
@@ -49,12 +61,16 @@ export function computeDashboard(
     users?: MetaUser[];
     availability?: AgentAvailability[];
     consoleConfig?: ConsoleConfig;
-    /** 0 = today, -1 = yesterday, etc. Only affects the "today" metrics. */
+    /** 0 = today, -1 = yesterday, etc. Ignored when `date` is set. */
     dayOffset?: number;
+    /** Explicit IST calendar date "YYYY-MM-DD" — takes priority over dayOffset. */
+    date?: string;
   } = {}
 ) {
   const personal = Boolean(opts.scopeAgentId);
-  const { start: dayStart, end: dayEnd } = dayWindowIst(opts.dayOffset || 0);
+  const { start: dayStart, end: dayEnd } = opts.date
+    ? dayWindowForDate(opts.date)
+    : dayWindowIst(opts.dayOffset || 0);
   let tix = tickets;
   let wa = chats;
   if (opts.scopeAgentId) {
@@ -111,6 +127,13 @@ export function computeDashboard(
         role: "lead",
       };
   const waConsoleCounts = conversationCounts(wa, fakeSession);
+  const byWaQueue: Record<string, number> = {
+    Open: waConsoleCounts.open,
+    Bot: waConsoleCounts.bot,
+    Missed: waConsoleCounts.missed,
+    Closed: waConsoleCounts.closed,
+  };
+  if (!personal) byWaQueue.Unassigned = waConsoleCounts.unassigned || 0;
 
   const openWa = wa.filter((c) => consoleQueue(c) === "open");
   const waitingOnCustomer = openWa.filter((c) => !customerSpokeLast(c)).length;
@@ -204,6 +227,7 @@ export function computeDashboard(
       activeAgents,
       csat,
       unassigned: waConsoleCounts.unassigned || 0,
+      byQueue: byWaQueue,
     },
     // back-compat fields used by older UI
     openCount: open.length,
