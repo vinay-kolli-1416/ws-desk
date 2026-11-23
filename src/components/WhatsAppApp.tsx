@@ -958,7 +958,7 @@ export function WhatsAppApp() {
                   className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
                   data-testid="wa-timeline"
                 >
-                  <div className="mx-auto flex max-w-xl flex-col gap-2">
+                  <div className="flex w-full flex-col gap-2">
                     {timelineItems.map((item) => {
                       if (item.kind === "divider") {
                         return (
@@ -995,7 +995,7 @@ export function WhatsAppApp() {
                         <div
                           key={item.key}
                           className={cn(
-                            "max-w-[80%] rounded-2xl px-3.5 py-2.5 text-[14px] shadow-sm",
+                            "max-w-[65%] rounded-2xl px-3.5 py-2.5 text-[14px] shadow-sm",
                             customer
                               ? "self-start bg-white"
                               : bot
