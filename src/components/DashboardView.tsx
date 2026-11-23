@@ -89,6 +89,8 @@ export function DashboardView() {
   const waMax = Math.max(1, ...waQueue.map(([, n]) => n));
   const dayLabel =
     date === TODAY_STR ? "Today" : date === YESTERDAY_STR ? "Yesterday" : date;
+  const possessive = agentFilter ? `${agentFilter}'s` : "My";
+  const possessiveLower = agentFilter ? `${agentFilter}'s` : "my";
 
   return (
     <div
@@ -99,10 +101,18 @@ export function DashboardView() {
       <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#0f1c2e]">
-            {data.personal ? "My day" : "Team overview"}
+            {!data.personal
+              ? "Team overview"
+              : agentFilter
+                ? `${agentFilter}'s day`
+                : "My day"}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            {data.personal ? "Your open work at a glance" : "Customer Care performance"}
+            {!data.personal
+              ? "Customer Care performance"
+              : agentFilter
+                ? `${agentFilter}'s open work at a glance`
+                : "Your open work at a glance"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -165,7 +175,7 @@ export function DashboardView() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          { label: data.personal ? "My open" : "Open tickets", value: String(data.openCount) },
+          { label: data.personal ? `${possessive} open` : "Open tickets", value: String(data.openCount) },
           {
             label: data.personal ? "SLA at risk" : "SLA breached",
             value: data.personal
@@ -179,7 +189,7 @@ export function DashboardView() {
             testId: "avg-first-response",
           },
           {
-            label: data.personal ? "My WhatsApp chats" : "WA open",
+            label: data.personal ? `${possessive} WhatsApp chats` : "WA open",
             value: String(data.personal ? data.waMine ?? 0 : data.waOpen),
           },
         ].map((k) => (
@@ -266,7 +276,7 @@ export function DashboardView() {
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
           <h2 className="text-sm font-semibold text-[#0f1c2e]">
-            Email — {data.personal ? "my stages" : "open by stage"}
+            Email — {data.personal ? `${possessiveLower} stages` : "open by stage"}
           </h2>
           <ul className="mt-4 space-y-3">
             {stages.map(([name, count]) => (
@@ -292,8 +302,9 @@ export function DashboardView() {
           </h2>
           {data.personal ? (
             <p className="mt-1 text-[12px] text-slate-400">
-              Open/Bot/Missed are shared with the whole team; Closed is what
-              you personally handled.
+              Open/Bot/Missed are shared with the whole team; Closed is what{" "}
+              {agentFilter ? `${agentFilter} personally` : "you personally"}{" "}
+              handled.
             </p>
           ) : null}
           <ul className="mt-4 space-y-3" data-testid="wa-by-queue">
