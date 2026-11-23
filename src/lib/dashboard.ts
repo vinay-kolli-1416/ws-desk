@@ -126,7 +126,12 @@ export function computeDashboard(
         agentId: 0,
         role: "lead",
       };
-  const waConsoleCounts = conversationCounts(wa, fakeSession);
+  // Open/Bot/Missed are shared, team-wide visibility for agents too (same as
+  // the live WhatsApp console's tabs) — only Mine/Closed are truly personal,
+  // and conversationCounts() already applies that scoping internally. Pass
+  // the full chat list here, not the pre-filtered `wa`, so these numbers
+  // match what the agent actually sees in their own console.
+  const waConsoleCounts = conversationCounts(chats, fakeSession);
   const byWaQueue: Record<string, number> = {
     Open: waConsoleCounts.open,
     Bot: waConsoleCounts.bot,

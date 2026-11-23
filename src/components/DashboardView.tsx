@@ -179,8 +179,8 @@ export function DashboardView() {
             testId: "avg-first-response",
           },
           {
-            label: data.personal ? "My WhatsApp open" : "WA open",
-            value: String(data.waOpen),
+            label: data.personal ? "My WhatsApp chats" : "WA open",
+            value: String(data.personal ? data.waMine ?? 0 : data.waOpen),
           },
         ].map((k) => (
           <div
@@ -288,8 +288,14 @@ export function DashboardView() {
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
           <h2 className="text-sm font-semibold text-[#0f1c2e]">
-            WhatsApp — {data.personal ? "my chats by queue" : "chats by queue"}
+            WhatsApp — chats by queue
           </h2>
+          {data.personal ? (
+            <p className="mt-1 text-[12px] text-slate-400">
+              Open/Bot/Missed are shared with the whole team; Closed is what
+              you personally handled.
+            </p>
+          ) : null}
           <ul className="mt-4 space-y-3" data-testid="wa-by-queue">
             {waQueue.map(([name, count]) => (
               <li key={name}>
