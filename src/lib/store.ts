@@ -55,6 +55,25 @@ function dataPath(...parts: string[]) {
   return path.join(process.cwd(), "data", ...parts);
 }
 
+/**
+ * The raw Odoo export sometimes leaves HTML line breaks and Markdown
+ * link syntax inside canned-response text, which would otherwise be
+ * sent to a customer as literal "<br/>" and "[text](mailto:...)".
+ */
+function cleanCannedText(s: string): string {
+  return s
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/\[([^\]]+)\]\((?:mailto:)?[^)]+\)/gi, "$1")
+    .replace(/<\/?[a-z][^>]*>/gi, "");
+}
+
+function cleanCannedResponses(list: CannedResponse[]): CannedResponse[] {
+  return list.map((c) => ({
+    ...c,
+    substitution: cleanCannedText(c.substitution),
+  }));
+}
+
 function overridesPath() {
   return dataPath("demo-overrides.json");
 }
@@ -581,7 +600,7 @@ function loadBase() {
     tags: hd.tags as { id: number; name: string }[],
     tag_taxonomy: hd.tag_taxonomy as TagTaxonomyEntry[],
     sla_policies: hd.sla_policies || [],
-    canned: hd.canned_responses as CannedResponse[],
+    canned: cleanCannedResponses(hd.canned_responses as CannedResponse[]),
     mail_templates: (hd.mail_templates as MailTemplate[]).filter(
       (t) => !/^test$/i.test(t.name)
     ),
