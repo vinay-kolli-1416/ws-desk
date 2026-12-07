@@ -1010,13 +1010,13 @@ export function InboxApp() {
                           >
                             Add tag…
                           </MenuItem>
-                          {teamStages.some((s) => s.name === "Solved") ? (
+                          {teamStages.some((s) => s.name === "Closed") ? (
                             <MenuItem
                               onClick={() =>
-                                patchTicket({ stage_name: "Solved" })
+                                patchTicket({ stage_name: "Closed" })
                               }
                             >
-                              Mark solved
+                              Mark closed
                             </MenuItem>
                           ) : null}
                           {teamStages.some((s) => s.name === "Cancelled") ? (
@@ -2022,11 +2022,11 @@ export function InboxApp() {
                       },
                     }
                   : null,
-                !readOnly && teamStages.some((s) => s.name === "Solved")
+                !readOnly && teamStages.some((s) => s.name === "Closed")
                   ? {
-                      label: "Mark solved",
+                      label: "Mark closed",
                       run: () =>
-                        ticket && patchTicket({ stage_name: "Solved" }),
+                        ticket && patchTicket({ stage_name: "Closed" }),
                     }
                   : null,
                 !readOnly
