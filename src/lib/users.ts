@@ -74,14 +74,20 @@ export function loadDemoAccounts(): DemoAccount[] {
       "",
   };
 
+  // Hosted deploys (e.g. Vercel) have no .secrets/ file — fall back to a
+  // per-account env var (DEMO_PASSWORD_<USERNAME>) set in the deploy
+  // environment instead.
+  const envPassword = (username: string) =>
+    process.env[`DEMO_PASSWORD_${username.toUpperCase()}`] || "";
+
   const manager: DemoAccount = {
     ...MANAGER_ACCOUNT,
-    password: passwords.prasad || "",
+    password: passwords.prasad || envPassword("prasad"),
   };
 
   const agents: DemoAccount[] = AGENT_ROSTER.map((a) => ({
     ...a,
-    password: passwords[a.username] || "",
+    password: passwords[a.username] || envPassword(a.username),
   }));
 
   return [lead, manager, ...agents];
