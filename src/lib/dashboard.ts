@@ -9,7 +9,12 @@ import type {
 } from "./types";
 import { isOpenTicket, formatDurationMins } from "./utils";
 import { firstName } from "./names";
-import { consoleQueue, conversationCounts, customerSpokeLast } from "./whatsapp";
+import {
+  consoleQueue,
+  conversationCounts,
+  customerSpokeLast,
+  unassignedBreakdown,
+} from "./whatsapp";
 import { buildConversations } from "./wa-conversations";
 import { getAgentAvailability, getConsoleConfig } from "./store";
 
@@ -134,11 +139,11 @@ export function computeDashboard(
   const waConsoleCounts = conversationCounts(chats, fakeSession);
   const byWaQueue: Record<string, number> = {
     Open: waConsoleCounts.open,
+    Queue: waConsoleCounts.queue || 0,
     Bot: waConsoleCounts.bot,
     Missed: waConsoleCounts.missed,
     Closed: waConsoleCounts.closed,
   };
-  if (!personal) byWaQueue.Unassigned = waConsoleCounts.unassigned || 0;
 
   const openWa = wa.filter((c) => consoleQueue(c) === "open");
   const waitingOnCustomer = openWa.filter((c) => !customerSpokeLast(c)).length;
@@ -153,6 +158,12 @@ export function computeDashboard(
 
   const config = opts.consoleConfig || getConsoleConfig();
   const csat = config.csat_totals || { great: 855, okay: 321, not_good: 311 };
+  // Manager-only, like agentWorkload below — "why" chats never got an
+  // agent, for the CS dashboard (matches real prod's
+  // _ws_dashboard_unassigned_breakdown).
+  const unassignedWaBreakdown = personal
+    ? []
+    : unassignedBreakdown(chats, config.business_hours || { start: "09:30", end: "18:30" });
 
   const frHours: number[] = [];
   for (const t of tix) {
@@ -233,6 +244,7 @@ export function computeDashboard(
       csat,
       unassigned: waConsoleCounts.unassigned || 0,
       byQueue: byWaQueue,
+      unassignedBreakdown: unassignedWaBreakdown,
     },
     // back-compat fields used by older UI
     openCount: open.length,

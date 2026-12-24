@@ -230,6 +230,11 @@ export interface WhatsAppChat {
   ws_manager_feedback_notes?: string;
   ws_agent_goal?: string;
   ws_avoid_user_id?: number | false;
+  /** Bot still handling this chat only because the shared Queue (10 slots)
+   * was full when it tried to escalate — matches real prod's
+   * ws_bot_on_queue_full_idle. Shows in the "Bot Handoff" tab instead of
+   * "Bot" until a Queue slot frees up. */
+  ws_bot_on_queue_full_idle?: boolean;
   link_candidates: LinkCandidate[];
   messages: WhatsAppMessage[];
 }

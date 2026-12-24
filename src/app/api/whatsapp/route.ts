@@ -44,7 +44,12 @@ export async function GET(req: Request) {
 
   const scoped = scopeForConsole(listChats(), session, queue);
   const forGrouping = (() => {
-    if (queue === "closed" || queue === "missed" || queue === "unassigned")
+    if (
+      queue === "closed" ||
+      queue === "missed" ||
+      queue === "queue" ||
+      queue === "bot_handoff"
+    )
       return scoped;
     const closed = scopeForConsole(listChats(), session, "closed");
     return [...scoped, ...closed].filter(

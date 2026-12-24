@@ -360,6 +360,7 @@ function normalizeChat(raw: Record<string, unknown>): WhatsAppChat {
     ws_avoid_user_id:
       tupleId(raw.ws_avoid_user_id) ||
       (typeof raw.ws_avoid_user_id === "number" ? raw.ws_avoid_user_id : false),
+    ws_bot_on_queue_full_idle: Boolean(raw.ws_bot_on_queue_full_idle),
     link_candidates: Array.isArray(raw.link_candidates)
       ? (raw.link_candidates as WhatsAppChat["link_candidates"])
       : [],

@@ -1451,7 +1451,7 @@ function AgentsBoard({
       <div>
         <h2 className="text-lg font-semibold text-[#0f1c2e]">Agents</h2>
         <p className="mt-1 text-[13px] text-slate-500">
-          Open load vs cap {board.config.max_open_chats}. Unassigned queue:{" "}
+          Open load vs cap {board.config.max_open_chats}. Queue (unassigned):{" "}
           {board.unassigned}.
         </p>
       </div>

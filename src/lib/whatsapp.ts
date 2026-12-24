@@ -7,31 +7,54 @@ import {
 } from "./wa-conversations";
 import { consoleTabOf, isUnassigned } from "./console-tab";
 
-/** Odoo `ws_whatsapp_helpdesk_console` tabs (+ manager extras). */
+/**
+ * Real prod's `whatsapp-console-app` tabs (confirmed from its own source,
+ * not guessed): Open, Queue, Bot Handoff, Mine, Bot, Missed — there is no
+ * separate "Unassigned" tab; that pool was merged into "Queue". Closed is
+ * its own button with 3 slices (see CLOSED_KINDS below), kept out of the
+ * main tab bar "to keep the filter bar tidy".
+ */
 export type WaQueue =
   | "open"
+  | "queue"
+  | "bot_handoff"
   | "mine"
-  | "unassigned"
   | "closed"
   | "bot"
   | "missed"
   | "agents";
 
+/** Shared Queue holds only this many waiting chats at once — matches real
+ * prod's WS_QUEUE_BUCKET_SIZE. Overflow (bot still on) shows in Bot Handoff
+ * until a slot frees up; overflow (bot off) closes instead. */
+export const WS_QUEUE_BUCKET_SIZE = 10;
+
+export type ClosedKind = "closed_outside" | "closed_inside_unassigned" | "closed_assigned";
+
+export const CLOSED_KINDS: { id: ClosedKind; label: string }[] = [
+  { id: "closed_outside", label: "Outside office hours" },
+  { id: "closed_inside_unassigned", label: "Unassigned closed" },
+  { id: "closed_assigned", label: "Assigned closed" },
+];
+
 export const WA_QUEUES: { id: WaQueue; label: string }[] = [
   { id: "open", label: "Open" },
+  { id: "queue", label: "Queue" },
+  { id: "bot_handoff", label: "Bot Handoff" },
   { id: "mine", label: "Mine" },
-  { id: "closed", label: "Closed" },
   { id: "bot", label: "Bot" },
   { id: "missed", label: "Missed" },
+  { id: "closed", label: "Closed" },
 ];
 
 export const WA_MANAGER_QUEUES: { id: WaQueue; label: string }[] = [
   { id: "open", label: "Open" },
+  { id: "queue", label: "Queue" },
+  { id: "bot_handoff", label: "Bot Handoff" },
   { id: "mine", label: "Mine" },
-  { id: "unassigned", label: "Unassigned" },
-  { id: "closed", label: "Closed" },
   { id: "bot", label: "Bot" },
   { id: "missed", label: "Missed" },
+  { id: "closed", label: "Closed" },
   { id: "agents", label: "Agents" },
 ];
 
@@ -52,12 +75,14 @@ export function agentOwnsChat(c: WhatsAppChat, session: SessionUser) {
 }
 
 /**
- * Derive console tab for a session (mutually exclusive).
- * Prefer snapshot console_tab; Missed > Bot > Closed > Open.
+ * Derive console tab for a session (mutually exclusive): closed > missed >
+ * bot > open/queue. "Open" vs "Queue" split matches real prod — Open means
+ * routed AND assigned to an agent; Queue means routed but still waiting
+ * for anyone to pick it up (the pool that absorbed the old "Unassigned").
  */
-export function consoleQueue(c: WhatsAppChat): Exclude<WaQueue, "mine" | "unassigned" | "agents"> {
+export function consoleQueue(c: WhatsAppChat): Exclude<WaQueue, "mine" | "agents"> {
   const tab = consoleTabOf(c);
-  if (tab === "missed" || tab === "bot" || tab === "closed" || tab === "open") {
+  if (tab === "missed" || tab === "bot" || tab === "bot_handoff" || tab === "closed") {
     return tab;
   }
   if (c.ws_missed_chat || c.chat_status === "missed") return "missed";
@@ -68,7 +93,33 @@ export function consoleQueue(c: WhatsAppChat): Exclude<WaQueue, "mine" | "unassi
     state === "ai_chat";
   if (isBot && !c.is_closed) return "bot";
   if (c.is_closed || c.chat_status === "closed") return "closed";
-  return "open";
+  return isUnassigned(c) ? "queue" : "open";
+}
+
+/**
+ * Which of the 3 real "Closed" slices a closed chat falls into, matching
+ * prod's ws_close_kind: assigned (someone handled & closed it), or
+ * unassigned — split further by whether it closed during business hours.
+ */
+export function closedKind(
+  c: WhatsAppChat,
+  businessHours: { start: string; end: string }
+): ClosedKind {
+  const wasAssigned = Boolean(c.handled_by_id) || Boolean(c.handled_by_name);
+  if (wasAssigned) return "closed_assigned";
+  const closedAt = c.closed_at || c.last_message_at;
+  if (closedAt && businessHours?.start && businessHours?.end) {
+    const d = new Date(closedAt.includes("T") ? closedAt : closedAt.replace(" ", "T") + "Z");
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const ist = new Date(d.getTime() + istOffsetMs);
+    const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    const [sh, sm] = businessHours.start.split(":").map(Number);
+    const [eh, em] = businessHours.end.split(":").map(Number);
+    const startMin = sh * 60 + sm;
+    const endMin = eh * 60 + em;
+    if (minutes >= startMin && minutes < endMin) return "closed_inside_unassigned";
+  }
+  return "closed_outside";
 }
 
 export function customerSpokeLast(c: WhatsAppChat): boolean {
@@ -79,23 +130,29 @@ export function customerSpokeLast(c: WhatsAppChat): boolean {
   return visible.from === "customer" || visible.sender_role === "customer";
 }
 
-/** Scope chats for console: managers see all; agents don't get Unassigned tab. */
+/**
+ * Scope chats for console. Queue, Bot Handoff, Bot and Missed are shared,
+ * team-wide visibility for every agent (not just managers) — matching
+ * prod's own comment: "Visible to every agent, not just managers, so
+ * anyone can see and help clear the queue." Only Mine and Closed are
+ * personal.
+ */
 export function scopeForConsole(
   chats: WhatsAppChat[],
   session: SessionUser,
   queue: WaQueue | string
 ): WhatsAppChat[] {
   if (queue === "agents") return [];
+  if (isManager(session)) return chats;
 
-  if (isManager(session)) {
-    if (queue === "unassigned") return chats.filter(isUnassigned);
-    return chats;
-  }
-
-  // Agents: no Unassigned tab — Open shows team open (Odoo shared visibility)
-  if (queue === "unassigned") return [];
   if (queue === "open") {
     return chats.filter((c) => consoleQueue(c) === "open");
+  }
+  if (queue === "queue") {
+    return capQueueBucket(chats.filter((c) => consoleQueue(c) === "queue"));
+  }
+  if (queue === "bot_handoff") {
+    return chats.filter((c) => consoleQueue(c) === "bot_handoff");
   }
   if (queue === "mine") {
     return chats.filter(
@@ -124,9 +181,19 @@ export function scopeForConsole(
     (c) =>
       agentOwnsChat(c, session) ||
       consoleQueue(c) === "open" ||
+      consoleQueue(c) === "queue" ||
       consoleQueue(c) === "missed" ||
-      consoleQueue(c) === "bot"
+      consoleQueue(c) === "bot" ||
+      consoleQueue(c) === "bot_handoff"
   );
+}
+
+/** Oldest WS_QUEUE_BUCKET_SIZE waiting chats, by queued_at (fallback:
+ * last_message_at) — matches real prod's queue domain/order. */
+function capQueueBucket(waiting: WhatsAppChat[]): WhatsAppChat[] {
+  const ts = (c: WhatsAppChat) =>
+    new Date(c.queued_at || c.last_message_at).getTime();
+  return [...waiting].sort((a, b) => ts(a) - ts(b)).slice(0, WS_QUEUE_BUCKET_SIZE);
 }
 
 export function filterChats(
@@ -141,8 +208,10 @@ export function filterChats(
     list = list.filter(
       (c) => consoleQueue(c) === "open" && agentOwnsChat(c, opts.session!)
     );
-  } else if (qid === "unassigned") {
-    list = list.filter(isUnassigned);
+  } else if (qid === "queue") {
+    list = capQueueBucket(list.filter((c) => consoleQueue(c) === "queue"));
+  } else if (qid === "bot_handoff") {
+    list = list.filter((c) => consoleQueue(c) === "bot_handoff");
   } else if (qid === "open") {
     list = list.filter((c) => consoleQueue(c) === "open");
   } else if (qid === "closed") {
@@ -217,24 +286,27 @@ export function filterConversations(
         agentOwnsChat(primary, opts.session!)
       );
     });
-  } else if (qid === "unassigned") {
-    groups = groups.filter((g) => {
-      const primary =
-        g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
-      return primary && isUnassigned(primary);
-    });
-  } else if (qid === "open") {
-    groups = groups.filter((g) => {
-      const primary =
-        g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
-      return primary && consoleQueue(primary) === "open";
-    });
-  } else if (qid === "closed" || qid === "bot" || qid === "missed") {
+  } else if (
+    qid === "open" ||
+    qid === "queue" ||
+    qid === "bot_handoff" ||
+    qid === "closed" ||
+    qid === "bot" ||
+    qid === "missed"
+  ) {
     groups = groups.filter((g) => {
       const primary =
         g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
       return primary && consoleQueue(primary) === qid;
     });
+    if (qid === "queue") {
+      const ts = (g: (typeof groups)[number]) => {
+        const primary =
+          g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
+        return new Date(primary?.queued_at || g.last_message_at).getTime();
+      };
+      groups = [...groups].sort((a, b) => ts(a) - ts(b)).slice(0, WS_QUEUE_BUCKET_SIZE);
+    }
   }
 
   if (opts.q) {
@@ -273,9 +345,14 @@ export function conversationCounts(
     return p && agentOwnsChat(p, session);
   });
 
-  const unassigned = openAll.filter((g) => {
+  const queue = all.filter((g) => {
     const p = g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
-    return p && isUnassigned(p);
+    return p && consoleQueue(p) === "queue";
+  }).slice(0, WS_QUEUE_BUCKET_SIZE);
+
+  const botHandoff = all.filter((g) => {
+    const p = g.sessions.find((s) => s.id === g.primary_chat_id) || g.sessions[0];
+    return p && consoleQueue(p) === "bot_handoff";
   });
 
   const closed = all.filter((g) => {
@@ -303,7 +380,9 @@ export function conversationCounts(
   return {
     open: open.length,
     mine: mine.length,
-    unassigned: unassigned.length,
+    queue: queue.length,
+    bot_handoff: botHandoff.length,
+    unassigned: queue.length,
     closed: closed.length,
     bot: bot.length,
     missed: missed.length,
@@ -349,11 +428,18 @@ export function conversationListItem(c: WaConversation) {
   const unread =
     (primary ? customerSpokeLast(primary) : c.pending_count > 0) ||
     Boolean(primary?.needs_reply);
+  // Only fall back to who last handled this chat (handled_by_name) once it's
+  // actually closed — real bug found live: showing that fallback on a chat
+  // that's simply back with the bot (no live assignee) made it look like
+  // the earlier agent still owned it, agent-side, when the bot was the one
+  // actually answering.
+  const closedNow = primary ? consoleQueue(primary) === "closed" : false;
   const assignee =
     c.assignee ||
     (typeof primary?.assigned_user_name === "string"
       ? primary.assigned_user_name
-      : null);
+      : null) ||
+    (closedNow ? primary?.handled_by_name || null : null);
   const shortAssignee = assignee ? assignee.split(/\s+/)[0] : null;
 
   return {
@@ -399,4 +485,117 @@ export function chatListItem(c: WhatsAppChat) {
     unread: customerSpokeLast(c),
     console_queue: consoleQueue(c),
   };
+}
+
+/** Stable order + labels for "Never assigned to an agent" breakdown —
+ * matches real prod's _ws_dashboard_unassigned_bucket_defs. */
+export const UNASSIGNED_BUCKET_DEFS: { key: string; label: string; detail: string }[] = [
+  {
+    key: "outside_working_hours",
+    label: "Outside of office hours — closed",
+    detail: "Came in after close / before open; closed with no agent assigned",
+  },
+  {
+    key: "during_working_hours",
+    label: "Open hours — never assigned (closed)",
+    detail: "Came in during open hours but no agent was assigned; closed unassigned",
+  },
+  {
+    key: "public_holiday",
+    label: "Public holiday — closed",
+    detail: "Holiday auto-reply (team non-operational that day)",
+  },
+  {
+    key: "end_of_day_missed",
+    label: "Missed at end of day — never assigned",
+    detail: "Still waiting at close sweep — never assigned to an agent",
+  },
+  {
+    key: "agents_inactive",
+    label: "Open hours — no agent Active",
+    detail: "Open hours, but nobody had Active on — stayed unassigned",
+  },
+  {
+    key: "bot_only",
+    label: "AI Bot only — closed independently",
+    detail: "Bot greeted / replied and closed; never handed to an agent",
+  },
+];
+
+/** Classify from the actual first/last staff WhatsApp body text — message
+ * text wins over create_date clock math, matching real prod's
+ * _ws_dashboard_classify_unassigned_text. */
+export function classifyUnassignedText(text: string): string | false {
+  const low = (text || "").toLowerCase();
+  if (!low.trim()) return false;
+  if (
+    low.includes("due to a public holiday") ||
+    low.includes("non-operational") ||
+    low.includes("on account of") ||
+    low.includes("deepawali") ||
+    low.includes("merry christmas") ||
+    low.includes("warm christmas")
+  )
+    return "public_holiday";
+  if (low.includes("closed for the day") || low.includes("unable to attend"))
+    return "end_of_day_missed";
+  if (low.includes("busy/inactive") || low.includes("pick this up shortly"))
+    return "agents_inactive";
+  if (low.includes("currently offline") || low.includes("6:30 pm to 9:30 am"))
+    return "outside_working_hours";
+  if (
+    low.includes("i'm waterscience's support assistant") ||
+    low.includes("i am waterscience's support assistant")
+  )
+    return "bot_only";
+  return false;
+}
+
+/** Clock + business-hours fallback when message text doesn't match any
+ * known phrase — matches real prod's _ws_dashboard_create_date_bucket. */
+function createDateBucket(
+  created: string | undefined,
+  businessHours: { start: string; end: string }
+): string {
+  if (!created) return "during_working_hours";
+  const d = new Date(created.includes("T") ? created : created.replace(" ", "T") + "Z");
+  if (Number.isNaN(d.getTime())) return "during_working_hours";
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const ist = new Date(d.getTime() + istOffsetMs);
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const [sh, sm] = (businessHours?.start || "09:30").split(":").map(Number);
+  const [eh, em] = (businessHours?.end || "18:30").split(":").map(Number);
+  const startMin = sh * 60 + sm;
+  const endMin = eh * 60 + em;
+  return minutes >= startMin && minutes < endMin ? "during_working_hours" : "outside_working_hours";
+}
+
+/** Split never-assigned (closed, no agent ever handled) chats into the
+ * buckets above — priority: missed flag → message text keywords →
+ * create_date vs business hours. Matches real prod's
+ * _ws_dashboard_unassigned_breakdown. */
+export function unassignedBreakdown(
+  chats: WhatsAppChat[],
+  businessHours: { start: string; end: string }
+): { key: string; label: string; detail: string; count: number }[] {
+  const neverAssigned = chats.filter((c) => {
+    if (c.handled_by_id || c.handled_by_name) return false;
+    return c.is_closed || consoleQueue(c) === "closed" || c.ws_missed_chat;
+  });
+  const counts: Record<string, number> = {};
+  for (const def of UNASSIGNED_BUCKET_DEFS) counts[def.key] = 0;
+  for (const c of neverAssigned) {
+    let key: string | false = false;
+    if (c.ws_missed_chat) key = "end_of_day_missed";
+    if (!key) {
+      const text = c.messages
+        .map((m) => m.body)
+        .filter(Boolean)
+        .join(" \n ");
+      key = classifyUnassignedText(text);
+    }
+    if (!key) key = createDateBucket(c.started || c.last_message_at, businessHours);
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return UNASSIGNED_BUCKET_DEFS.map((def) => ({ ...def, count: counts[def.key] || 0 }));
 }

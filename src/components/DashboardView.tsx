@@ -29,6 +29,7 @@ type Dash = {
   whatsapp: {
     closedToday: number;
     byQueue: Record<string, number>;
+    unassignedBreakdown?: { key: string; label: string; detail: string; count: number }[];
   };
   csat: { Great: number; Okay: number; "Not Good": number; total: number };
   avgFirstResponseLabel: string;
@@ -349,7 +350,38 @@ export function DashboardView() {
               ))}
             </ul>
           </div>
-        ) : (
+        ) : null}
+
+        {!data.personal && data.whatsapp.unassignedBreakdown ? (
+          <div
+            className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
+            data-testid="wa-unassigned-breakdown"
+          >
+            <h2 className="text-sm font-semibold text-[#0f1c2e]">
+              WhatsApp — never assigned to an agent
+            </h2>
+            <p className="mt-1 text-[12px] text-slate-400">
+              Closed chats no agent ever handled, by why.
+            </p>
+            <ul className="mt-3 divide-y divide-slate-100">
+              {data.whatsapp.unassignedBreakdown
+                .filter((b) => b.count > 0)
+                .map((b) => (
+                  <li key={b.key} className="py-2.5 text-sm" title={b.detail}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-700">{b.label}</span>
+                      <span className="font-semibold text-[#0f1c2e]">{b.count}</span>
+                    </div>
+                  </li>
+                ))}
+              {data.whatsapp.unassignedBreakdown.every((b) => b.count === 0) ? (
+                <li className="py-2.5 text-sm text-slate-400">None — every closed chat was handled by an agent.</li>
+              ) : null}
+            </ul>
+          </div>
+        ) : null}
+
+        {data.personal ? (
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]">
             <h2 className="text-sm font-semibold text-[#0f1c2e]">CSAT (all time)</h2>
             <div className="mt-4 flex gap-6 text-sm">
@@ -379,7 +411,7 @@ export function DashboardView() {
               </div>
             </div>
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="mt-6">
