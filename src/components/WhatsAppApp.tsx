@@ -174,7 +174,6 @@ export function WhatsAppApp() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [tplPreview, setTplPreview] = useState<number | null>(null);
-  const [availability, setAvailability] = useState<"active" | "away">("away");
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferTo, setTransferTo] = useState<number | "">("");
   const [tagPrompt, setTagPrompt] = useState(false);
@@ -210,9 +209,6 @@ export function WhatsAppApp() {
     fetch("/api/whatsapp/availability")
       .then((r) => r.json())
       .then((data) => {
-        if (data.myAvailability) {
-          setAvailability(data.myAvailability.is_active ? "active" : "away");
-        }
         setBoard(data);
         setIsMgr(Boolean(data.canManage));
       })
@@ -408,27 +404,6 @@ export function WhatsAppApp() {
     return data;
   }
 
-  async function toggleAvailability() {
-    const next = availability === "active" ? false : true;
-    const res = await fetch("/api/whatsapp/availability", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id: meta?.session.agentId,
-        is_active: next,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setAvailability(next ? "active" : "away");
-      setNotice(data.notice || "");
-      if (data.board) setBoard(data.board);
-      await loadList();
-    } else {
-      setNotice(data.error || "Could not update availability");
-    }
-  }
-
   async function toggleAgentActive(userId: number, isActive: boolean) {
     const res = await fetch("/api/whatsapp/availability", {
       method: "PATCH",
@@ -438,9 +413,6 @@ export function WhatsAppApp() {
     const data = await res.json();
     if (res.ok) {
       if (data.board) setBoard(data.board);
-      if (userId === meta?.session.agentId) {
-        setAvailability(isActive ? "active" : "away");
-      }
       setNotice(data.notice || "");
       await loadList();
     }
@@ -485,25 +457,6 @@ export function WhatsAppApp() {
                   <Settings className="h-3.5 w-3.5" />
                 </button>
               ) : null}
-              <button
-                type="button"
-                data-testid="wa-availability"
-                onClick={toggleAvailability}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium",
-                  availability === "active"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : "border-slate-200 bg-slate-50 text-slate-600"
-                )}
-              >
-                <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    availability === "active" ? "bg-emerald-500" : "bg-slate-400"
-                  )}
-                />
-                {availability === "active" ? "Active" : "Away"}
-              </button>
             </div>
           </div>
 

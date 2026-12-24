@@ -31,7 +31,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const uploadsDir = path.join(process.cwd(), "public", "uploads");
+  // Vercel's deployed bundle (process.cwd()/public) is read-only outside
+  // /tmp — fall back to /tmp there and serve it back via /api/uploads/[name]
+  // instead of Next's static /public handling.
+  const onVercel = Boolean(process.env.VERCEL);
+  const uploadsDir = onVercel
+    ? path.join("/tmp", "uploads")
+    : path.join(process.cwd(), "public", "uploads");
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const stored = `${Date.now()}-${safeName(file.name)}`;
@@ -42,6 +48,6 @@ export async function POST(req: Request) {
     name: file.name,
     size: file.size,
     mime: file.type || undefined,
-    url: `/uploads/${stored}`,
+    url: onVercel ? `/api/uploads/${stored}` : `/uploads/${stored}`,
   });
 }

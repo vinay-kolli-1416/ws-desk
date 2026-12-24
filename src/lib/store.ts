@@ -75,6 +75,12 @@ function cleanCannedResponses(list: CannedResponse[]): CannedResponse[] {
 }
 
 function overridesPath() {
+  // Vercel's deployed bundle (process.cwd()) is read-only outside /tmp —
+  // "demo mode — changes stay local" still needs somewhere writable to
+  // actually persist those in-memory-for-this-instance changes.
+  if (process.env.VERCEL) {
+    return path.join("/tmp", "demo-overrides.json");
+  }
   return dataPath("demo-overrides.json");
 }
 
