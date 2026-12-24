@@ -519,11 +519,11 @@ export function InboxApp() {
   }
 
   return (
-    <div className="flex h-full min-h-0 bg-[#F7F9FC]" data-testid="inbox-app">
+    <div className="flex h-full min-h-0 bg-[#F4F6FA]" data-testid="inbox-app">
       {/* List */}
       <div
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-slate-200/80 bg-white md:w-[360px]",
+          "flex w-full shrink-0 flex-col border-r border-slate-100 bg-white shadow-[1px_0_3px_rgba(15,28,46,0.03)] md:w-[360px]",
           selectedId ? "hidden md:flex" : "flex"
         )}
       >
@@ -767,14 +767,16 @@ export function InboxApp() {
                 data-testid={`inbox-row-${item.id}`}
                 onClick={() => setSelectedId(item.id)}
                 className={cn(
-                  "flex w-full gap-3 border-b border-slate-50 px-4 py-3.5 text-left transition",
-                  selectedId === item.id ? "bg-[#F0F7FF]" : "hover:bg-slate-50/80"
+                  "flex w-full gap-3 border-b border-slate-50 px-4 py-3.5 text-left transition-colors",
+                  selectedId === item.id
+                    ? "bg-[#EDF5FF] shadow-[inset_2px_0_0_#004E91]"
+                    : "hover:bg-slate-50"
                 )}
               >
-                <div className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#DCEBFA] text-[13px] font-semibold text-[#004E91]">
+                <div className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DCEBFA] text-[13px] font-semibold text-[#004E91] ring-1 ring-black/5">
                   {item.display_name.slice(0, 1)}
                   {item.alert ? (
-                    <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#E83848] ring-2 ring-white" />
+                    <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#E83848] ring-2 ring-white" />
                   ) : null}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -828,7 +830,7 @@ export function InboxApp() {
       {/* Thread + details */}
       <div
         className={cn(
-          "min-w-0 flex-1 flex-col bg-[#F7F9FC]",
+          "min-w-0 flex-1 flex-col bg-[#F4F6FA]",
           selectedId ? "flex" : "hidden md:flex"
         )}
         data-testid="conversation-pane"
@@ -840,7 +842,7 @@ export function InboxApp() {
         ) : (
           <>
             {/* Full-width header — never covered by drawer */}
-            <header className="flex shrink-0 flex-col gap-2 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur">
+            <header className="flex shrink-0 flex-col gap-2 border-b border-slate-100 bg-white/90 px-4 py-3 shadow-[0_1px_2px_rgba(15,28,46,0.03)] backdrop-blur">
               {readOnly ? (
                 <div
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[12px] text-slate-600"
@@ -1198,14 +1200,14 @@ export function InboxApp() {
 
                 {readOnly ? (
                   <div
-                    className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-4 text-center text-[13px] text-slate-400"
+                    className="shrink-0 border-t border-slate-100 bg-white px-4 py-4 text-center text-[13px] text-slate-400"
                     data-testid="composer-readonly"
                   >
                     Composer disabled — read-only ticket
                   </div>
                 ) : !composerExpanded ? (
                   <div
-                    className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6"
+                    className="shrink-0 border-t border-slate-100 bg-white px-4 py-3 shadow-[0_-1px_2px_rgba(15,28,46,0.03)] md:px-6"
                     data-testid="email-composer-collapsed"
                   >
                     <button
@@ -1220,7 +1222,7 @@ export function InboxApp() {
                   </div>
                 ) : (
                   <div
-                    className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 md:px-6"
+                    className="shrink-0 border-t border-slate-100 bg-white px-4 py-3 shadow-[0_-1px_2px_rgba(15,28,46,0.03)] md:px-6"
                     data-testid="email-composer"
                   >
                     <div className="relative mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -1447,7 +1449,7 @@ export function InboxApp() {
               {/* Details drawer — sits beside conversation, below header */}
               {detailsOpen ? (
                 <aside
-                  className="flex w-full max-w-full shrink-0 flex-col border-l border-slate-200/80 bg-white sm:w-[320px]"
+                  className="flex w-full max-w-full shrink-0 flex-col border-l border-slate-100 bg-white shadow-[-1px_0_3px_rgba(15,28,46,0.03)] sm:w-[320px]"
                   data-testid="details-panel"
                 >
                   <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
