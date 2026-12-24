@@ -523,7 +523,7 @@ export function InboxApp() {
       {/* List */}
       <div
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-slate-100 bg-white shadow-[1px_0_3px_rgba(15,28,46,0.03)] md:w-[360px]",
+          "flex w-full shrink-0 flex-col border-r border-slate-100 bg-white shadow-[1px_0_3px_rgba(15,28,46,0.03)] md:w-[300px]",
           selectedId ? "hidden md:flex" : "flex"
         )}
       >

@@ -425,7 +425,7 @@ export function WhatsAppApp() {
       {/* List */}
       <div
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-slate-100 bg-white shadow-[1px_0_3px_rgba(15,28,46,0.03)] md:w-[360px]",
+          "flex w-full shrink-0 flex-col border-r border-slate-100 bg-white shadow-[1px_0_3px_rgba(15,28,46,0.03)] md:w-[300px]",
           selectedId && !showAgentsPanel ? "hidden md:flex" : "flex"
         )}
       >
@@ -948,7 +948,7 @@ export function WhatsAppApp() {
                         <div
                           key={item.key}
                           className={cn(
-                            "max-w-[65%] rounded-2xl px-3.5 py-2.5 text-[14px] shadow-sm",
+                            "max-w-[72%] rounded-2xl px-3.5 py-2.5 text-[14px] shadow-sm",
                             customer
                               ? "self-start bg-white"
                               : bot
