@@ -14,7 +14,7 @@ export function AppTopBar({
   const initials = (displayName || "?").slice(0, 1).toUpperCase();
   return (
     <header
-      className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4"
+      className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
       data-testid="app-topbar"
     >
       <div className="min-w-0">

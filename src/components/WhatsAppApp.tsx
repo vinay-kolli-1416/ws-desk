@@ -421,11 +421,11 @@ export function WhatsAppApp() {
   const showAgentsPanel = queue === "agents";
 
   return (
-    <div className="flex h-full min-h-0 bg-[#F7F9FC]" data-testid="whatsapp-app">
+    <div className="flex h-full min-h-0 bg-[#F4F6FA]" data-testid="whatsapp-app">
       {/* List */}
       <div
         className={cn(
-          "flex w-full shrink-0 flex-col border-r border-slate-200/80 bg-white md:w-[360px]",
+          "flex w-full shrink-0 flex-col border-r border-slate-100 bg-white shadow-[1px_0_3px_rgba(15,28,46,0.03)] md:w-[360px]",
           selectedId && !showAgentsPanel ? "hidden md:flex" : "flex"
         )}
       >
@@ -581,22 +581,22 @@ export function WhatsAppApp() {
                   data-testid={`wa-row-${item.id}`}
                   onClick={() => setSelectedId(item.id)}
                   className={cn(
-                    "flex w-full gap-3 border-b border-slate-50 px-4 py-3 text-left transition",
+                    "flex w-full gap-3 border-b border-slate-50 px-4 py-3 text-left transition-colors",
                     selectedId === item.id
-                      ? "bg-[#F0F7FF]"
-                      : "hover:bg-slate-50/80"
+                      ? "bg-[#EDF5FF] shadow-[inset_2px_0_0_#004E91]"
+                      : "hover:bg-slate-50"
                   )}
                 >
                   <div
                     className={cn(
-                      "relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold",
+                      "relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold ring-1 ring-black/5",
                       color.bg,
                       color.fg
                     )}
                   >
                     {(item.display_name || "?").slice(0, 1).toUpperCase()}
                     {item.unread || item.needs_reply ? (
-                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#E83848] ring-2 ring-white" />
+                      <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#25D366] ring-2 ring-white" />
                     ) : null}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -659,7 +659,7 @@ export function WhatsAppApp() {
           </div>
         ) : (
           <>
-            <header className="flex w-full shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white px-3 py-3 sm:gap-3 sm:px-4">
+            <header className="flex w-full shrink-0 items-center gap-2 border-b border-slate-100 bg-white px-3 py-3 shadow-[0_1px_2px_rgba(15,28,46,0.03)] sm:gap-3 sm:px-4">
               <button
                 type="button"
                 className="shrink-0 rounded-lg px-2 py-1 text-sm text-slate-500 md:hidden"
@@ -983,7 +983,7 @@ export function WhatsAppApp() {
                   </p>
                 ) : null}
 
-                <div className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3">
+                <div className="shrink-0 border-t border-slate-100 bg-white px-4 py-3 shadow-[0_-1px_2px_rgba(15,28,46,0.03)]">
                   {reopenMode === "templates" ||
                   (windowClosed && composerMode === "reply" && !reopenMode) ? (
                     <div data-testid="wa-template-composer">
