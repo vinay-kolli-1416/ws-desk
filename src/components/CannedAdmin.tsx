@@ -93,7 +93,7 @@ export function CannedAdmin() {
 
       {canManage ? (
         <div
-          className="mb-8 rounded-2xl border border-slate-200 bg-white p-5"
+          className="mb-8 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,28,46,0.04)]"
           data-testid="canned-form"
         >
           <h2 className="text-sm font-semibold text-[#0f1c2e]">
@@ -153,7 +153,7 @@ export function CannedAdmin() {
           <li
             key={c.id}
             data-testid={`canned-row-${c.source}`}
-            className="rounded-2xl border border-slate-200 bg-white px-4 py-3"
+            className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_1px_2px_rgba(15,28,46,0.04)] transition hover:border-slate-300"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -170,7 +170,7 @@ export function CannedAdmin() {
                     type="button"
                     data-testid={`canned-edit-${c.source}`}
                     onClick={() => startEdit(c)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-[12px]"
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-[12px] transition hover:bg-slate-50"
                   >
                     Edit
                   </button>
@@ -178,7 +178,7 @@ export function CannedAdmin() {
                     type="button"
                     data-testid={`canned-delete-${c.source}`}
                     onClick={() => remove(c.id)}
-                    className="rounded-lg border border-rose-200 px-2.5 py-1 text-[12px] text-rose-700"
+                    className="rounded-lg border border-rose-200 px-2.5 py-1 text-[12px] text-rose-700 transition hover:bg-rose-50"
                   >
                     Delete
                   </button>

@@ -1341,10 +1341,10 @@ export function WhatsAppApp() {
       {/* Settings (read-only demo) */}
       {settingsOpen && board ? (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
           data-testid="wa-settings-dialog"
         >
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl ring-1 ring-black/5">
             <div className="flex items-center justify-between">
               <h3 className="text-[15px] font-semibold text-[#0f1c2e]">
                 Console settings
